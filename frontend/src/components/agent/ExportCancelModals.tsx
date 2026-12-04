@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/Button";
-import { FieldWrap, Textarea } from "../ui/Field";
+import { FieldWrap, Input, Textarea } from "../ui/Field";
 import { fmtMoney } from "../inventory/format";
+import { todayISO } from "../../lib/date";
 import type { AgentOrder } from "../../types";
 
 interface ExportModalProps {
@@ -89,6 +90,91 @@ export function CancelModal({ open, onClose, order, onConfirm }: CancelModalProp
         <Button variant="danger" disabled={busy} onClick={() => void submit()}>
           {busy ? "جارٍ الإلغاء…" : "تأكيد الإلغاء"}
         </Button>
+      </div>
+    </Modal>
+  );
+}
+
+interface PostponeModalProps {
+  open: boolean;
+  onClose: () => void;
+  order: AgentOrder;
+  onConfirm: (postponedTo: string | null) => Promise<boolean>;
+}
+
+function addOneDayISO(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+
+// نافذة تأجيل الأوردر (أو تعديل تاريخ التأجيل / إلغائه) قبل التنفيذ
+export function PostponeModal({ open, onClose, order, onConfirm }: PostponeModalProps) {
+  const today = todayISO();
+  const minDate = addOneDayISO(today);
+  const initialDate = order.postponedTo && order.postponedTo > today ? order.postponedTo : minDate;
+  const [date, setDate] = useState(initialDate);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submitDate = async () => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date <= today) {
+      setError("اختر تاريخاً بعد اليوم");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    try {
+      if (await onConfirm(date)) onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearPostpone = async () => {
+    setBusy(true);
+    try {
+      if (await onConfirm(null)) onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={`تأجيل الأوردر ${order.waybill}`}
+      description="ينتقل الأوردر إلى خانة «التأجيل» حتى التاريخ المحدد، ويعود تلقائياً للتصدير/التنفيذ عند حلوله."
+      size="md"
+    >
+      <FieldWrap label="تاريخ التأجيل" htmlFor="postpone-date" error={error}>
+        <Input
+          id="postpone-date"
+          type="date"
+          min={minDate}
+          value={date}
+          onChange={(e) => {
+            setDate(e.target.value);
+            if (error) setError("");
+          }}
+        />
+      </FieldWrap>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {order.isPostponed ? (
+          <Button variant="secondary" disabled={busy} onClick={() => void clearPostpone()}>
+            إلغاء التأجيل الآن
+          </Button>
+        ) : (
+          <span />
+        )}
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            تراجع
+          </Button>
+          <Button disabled={busy} onClick={() => void submitDate()}>
+            {busy ? "جارٍ الحفظ…" : "حفظ التأجيل"}
+          </Button>
+        </div>
       </div>
     </Modal>
   );

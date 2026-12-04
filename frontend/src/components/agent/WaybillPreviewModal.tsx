@@ -46,6 +46,8 @@ function describeLog(l: OrderLogEntry): string {
   if (l.event === "EXTRA_DEPOSIT") return `عربون إضافي: ${l.from ?? "0"} ← ${l.to ?? "0"}`;
   if (l.event === "EXPORT") return `تصدير الأوردر للمبيعات${l.to ? ` (بوليصة ${l.to})` : ""}`;
   if (l.event === "CANCEL") return `إلغاء الأوردر${l.to ? `: ${l.to}` : ""}`;
+  if (l.event === "POSTPONE") return `تأجيل الأوردر حتى ${l.to ?? "—"}`;
+  if (l.event === "POSTPONE_CLEAR") return `إلغاء التأجيل${l.from ? ` (كان مؤجّلاً حتى ${l.from})` : ""}`;
   return l.event;
 }
 

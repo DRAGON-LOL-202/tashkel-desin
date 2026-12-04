@@ -146,6 +146,11 @@ export function SalesOrderCard({ order, index, showDate, products, closers, onPa
             <PackageCheck size={14} /> خُصم من المخزون
           </span>
         )}
+        {order.postponedTo && order.status === "REGISTERED" && !cancelled && (
+          <span className="inline-flex h-8 items-center gap-1 rounded-full border border-[#7C3AED]/40 bg-[#7C3AED]/10 px-2.5 text-xs font-semibold text-[#7C3AED]">
+            مؤجَّل حتى {formatArabicDate(order.postponedTo, "d MMMM yyyy")}
+          </span>
+        )}
         <span className="me-auto" />
         {showDate && (
           <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-background/60 px-2.5 text-xs font-medium text-muted">

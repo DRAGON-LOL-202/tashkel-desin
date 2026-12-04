@@ -1,4 +1,5 @@
 import type { Prisma } from "../generated/prisma/client.ts";
+import { workDateOf } from "./attendance.js";
 import { calcTotalValue, num2, num3 } from "./inventorySerialize.js";
 
 export const itemSelect = { id: true, name: true, unit: true, unitPrice: true, sellPrice: true, quantity: true, isActive: true } as const;
@@ -152,6 +153,10 @@ export function serializeSalesOrder(o: SalesOrderRow, opts?: { hideMoney?: boole
     }
   }
 
+  const today = workDateOf(new Date());
+  const activePostponedTo =
+    o.postponedTo && o.postponedTo > today && o.status === "REGISTERED" && !o.cancelledAt ? o.postponedTo : null;
+
   const base = {
     id: o.id,
     date: o.date,
@@ -177,6 +182,7 @@ export function serializeSalesOrder(o: SalesOrderRow, opts?: { hideMoney?: boole
     cancelled: o.cancelledAt != null,
     cancelledAt: o.cancelledAt ? o.cancelledAt.toISOString() : null,
     cancelReason: o.cancelReason ?? null,
+    postponedTo: activePostponedTo,
     shortages,
     archivedItems,
   };

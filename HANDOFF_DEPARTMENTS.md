@@ -88,6 +88,10 @@
 - **ترقيم الفتيات وصفحات البيع لمشرفة الفتيات + رفع صور المنتجات لمشرف المبيعات**:
   - إتاحة `/api/sales-agents/*` (`GET /`, `PUT /:userId/prefix`, `GET/POST/PATCH/DELETE /pages`) لدور `SALES_AGENT_SUPERVISOR` في [inventoryAccess.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/backend/src/utils/inventoryAccess.ts) و[agent.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/backend/src/routes/agent.ts) دون فتح أي صلاحيات مخزون أو حسابات عامة أو عمولات، وعرض [PrefixManager.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/agent/PrefixManager.tsx) و[SalesPagesManager.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/agent/SalesPagesManager.tsx) في [AgentSupervisorOrders.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/pages/AgentSupervisorOrders.tsx) (مفتوحتين تلقائياً لمشرفة الفتيات).
   - إتاحة حقل صورة المنتج (`ImageAttachmentsField` بنطاق `inventory`) في [ItemModal.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/inventory/ItemModal.tsx) لمشرف المبيعات (`SALES_SUPERVISOR`) عند الإضافة والتعديل، مع بقاء إضافة التصنيفات والأرشفة والأسعار محصورة بالإدارة.
+- **الكميات المتوفرة بالمخزون للفتاة + التصفية بالشهر + تأجيل الأوردرات (`0032_order_postpone`)**:
+  - إرجاع `availableQty` في مسارات المنتجات والأصناف للفتاة والمشرفة دون أي أسعار، وعرضها في [AgentOrderModal.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/agent/AgentOrderModal.tsx) («متوفر: X» أو «منتهي» مع السماح باختيار المنتهي للحجز المسبق/التأجيل).
+  - إضافة قائمة الشهر المنسدلة (بافتراضي الشهر الحالي + «كل الشهور») وعدّادات الحالات لكل تبويب في `GET /api/agent/orders` و[AgentOrders.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/pages/AgentOrders.tsx).
+  - إضافة ميزة تأجيل الأوردر عبر migration [0032_order_postpone](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/backend/prisma/migrations/0032_order_postpone/migration.sql) ومسارات `/orders/:id/postpone` في [agent.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/backend/src/routes/agent.ts) وحمايات التنفيذ في [sales.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/backend/src/routes/sales.ts) و[SalesOrderCard.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/sales/SalesOrderCard.tsx)، وتبويب **«التأجيل»** في [AgentOrders.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/pages/AgentOrders.tsx) و[AgentSupervisorOrders.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/pages/AgentSupervisorOrders.tsx) مع عودة الأوردر تلقائياً عند حلول تاريخ التأجيل.
 - **ملفات المستودع والاختبارات**:
   - إضافة `.env.example` في `backend/` و`frontend/` وملف `.github/workflows/ci.yml`.
   - إضافة [sync.test.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/backend/tests/sync.test.ts) و[performance.test.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/backend/tests/performance.test.ts) وإصلاح وإضافة اختبارات التغطية في `backend/tests/` (شاملةً اختبارات القنوات والبث اللحظي SSE والفهارس والـ Pagination وتفاصيل المتابعة وعدم تسرب التكاليف).
@@ -106,6 +110,7 @@
 - `backend/prisma/migrations/0029_sales_pages/migration.sql`
 - `backend/prisma/migrations/0030_sales_agent_supervisor_role/migration.sql`
 - `backend/prisma/migrations/0031_order_deposits/migration.sql`
+- `backend/prisma/migrations/0032_order_postpone/migration.sql`
 - `backend/src/utils/salesStock.ts`
 - `backend/tests/sync.test.ts`
 - `backend/tests/performance.test.ts`
@@ -244,11 +249,11 @@
 | الفحص | الأمر | النتيجة | التفاصيل المرصودة |
 | --- | --- | --- | --- |
 | فحص أنواع Backend | `cd backend && npm run typecheck` | **PASS** | `tsc -p tsconfig.json --noEmit` — خروج برمز 0 (0 أخطاء) |
-| اختبارات Backend الكاملة | `cd backend && npm test` | **PASS** | **28 ملفاً نجح / 28**، **463 اختباراً نجح / 463** (0 فشل، 0 تخطي) في `56.74s` |
-| بناء Backend | `cd backend && npm run build` | **PASS** | `prisma generate` (250ms) + `tsc -p tsconfig.json` — خروج برمز 0 |
+| اختبارات Backend الكاملة | `cd backend && npm test` | **PASS** | **28 ملفاً نجح / 28**، **465 اختباراً نجح / 465** (0 فشل، 0 تخطي) في `52.67s` |
+| بناء Backend | `cd backend && npm run build` | **PASS** | `prisma generate` (223ms) + `tsc -p tsconfig.json` — خروج برمز 0 |
 | اختبار قبول الإدارات والصلاحيات | `tsx verify_departments.ts` | **PASS** | طباعة `ALL_DEPARTMENTS_ACCEPTANCE_CHECKS_PASSED` (تحقق من `/workspace` و`manageUsers` لـ `admin`/`manager` فقط، إزالة `/products` من `Workspace`/`App`/`Sidebar`، عدّ الروابط `6/8/4/1`، وتغطية `sales_agent_supervisor` و`/agent-supervisor`) |
-| فحص Frontend Lint | `cd frontend && npm run lint` | **PASS** | `oxlint` — `0 errors`, `19 warnings` (على 184 ملفاً في `162ms`) |
-| بناء Frontend | `cd frontend && npm run build` | **PASS** | `tsc -b && vite build` — اكتمل في `3.16s`؛ الحزمة الرئيسية `231.23 kB` (مع تحميل `jspdf` و`html2canvas` و`AgentSupervisorOrders` كحزم منفصلة كسولة) |
+| فحص Frontend Lint | `cd frontend && npm run lint` | **PASS** | `oxlint` — `0 errors`, `19 warnings` (على 184 ملفاً في `125ms`) |
+| بناء Frontend | `cd frontend && npm run build` | **PASS** | `tsc -b && vite build` — اكتمل في `3.46s`؛ الحزمة الرئيسية `231.27 kB` (مع تحميل `jspdf` و`html2canvas` و`AgentSupervisorOrders` كحزم منفصلة كسولة) |
 | اختبار المتصفح الحي (E2E) | — | **NOT RUN** | لم يُشغَّل متصفح فعلي للنقر البصري |
 
 ---
@@ -265,7 +270,7 @@
    npx prisma migrate deploy
    npm run build
    ```
-   (تتضمن migrations الجديدة `0025_user_token_version` لعمود `tokenVersion`، و`0026_agent_line_price_shipping` لحقول `boxPrice` و`shippingPrice`، و`0027_performance_indexes` لفهارس الأداء، و`0028_box_fixed_price_and_item_adjust_prices` لحقول `SalesProduct.fixedPrice` و`InventoryItem.addPrice`/`removePrice`، و`0029_sales_pages` لجدول `SalesPage` وعمود `salesPageId`، و`0030_sales_agent_supervisor_role` لإضافة دور `SALES_AGENT_SUPERVISOR` وفهرس `AgentOrder_status_date_idx`، و`0031_order_deposits` لحقول `AgentOrder.deposit` و`SalesOrder.deposit`/`extraDeposit`).
+   (تتضمن migrations الجديدة `0025_user_token_version` لعمود `tokenVersion`، و`0026_agent_line_price_shipping` لحقول `boxPrice` و`shippingPrice`، و`0027_performance_indexes` لفهارس الأداء، و`0028_box_fixed_price_and_item_adjust_prices` لحقول `SalesProduct.fixedPrice` و`InventoryItem.addPrice`/`removePrice`، و`0029_sales_pages` لجدول `SalesPage` وعمود `salesPageId`، و`0030_sales_agent_supervisor_role` لإضافة دور `SALES_AGENT_SUPERVISOR` وفهرس `AgentOrder_status_date_idx`، و`0031_order_deposits` لحقول `AgentOrder.deposit` و`SalesOrder.deposit`/`extraDeposit`، و`0032_order_postpone` لحقول تأجيل الأوردرات `postponedTo`/`postponedAt`/`postponedById`).
 3. **بناء ونشر الواجهة**:
    ```bash
    cd frontend

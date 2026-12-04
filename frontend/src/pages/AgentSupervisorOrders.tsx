@@ -11,7 +11,7 @@ import { PaginationBar } from "../components/ui/PaginationBar";
 import { ErrorState, LoadingState } from "../components/ui/StatusViews";
 import { useToast } from "../components/ui/ToastProvider";
 import { AgentOrderModal } from "../components/agent/AgentOrderModal";
-import { CancelModal, ExportModal } from "../components/agent/ExportCancelModals";
+import { CancelModal, ExportModal, PostponeModal } from "../components/agent/ExportCancelModals";
 import { PrefixManager } from "../components/agent/PrefixManager";
 import { SalesPagesManager } from "../components/agent/SalesPagesManager";
 import { SupervisorOrdersTable } from "../components/agent/SupervisorOrdersTable";
@@ -32,12 +32,13 @@ const NO_ORDERS: SupervisorOrdersList = {
   orders: [],
   total: 0,
   hasMore: false,
-  counts: { all: 0, DRAFT: 0, EXPORTED: 0, CANCELLED: 0 },
+  counts: { all: 0, DRAFT: 0, POSTPONED: 0, EXPORTED: 0, CANCELLED: 0 },
 };
 const NO_FILTERS: SupervisorFilters = { agents: [], pages: [] };
-const STATUS_TABS = ["DRAFT", "", "EXPORTED", "CANCELLED"] as const;
+const STATUS_TABS = ["DRAFT", "POSTPONED", "", "EXPORTED", "CANCELLED"] as const;
 const STATUS_TAB_LABEL: Record<(typeof STATUS_TABS)[number], string> = {
   DRAFT: "غير مصدَّر",
+  POSTPONED: "التأجيل",
   "": "الكل",
   EXPORTED: "مصدَّر",
   CANCELLED: "ملغي",
@@ -62,6 +63,7 @@ export default function AgentSupervisorOrdersPage() {
   const [editing, setEditing] = useState<SupervisorAgentOrder | null>(null);
   const [exporting, setExporting] = useState<SupervisorAgentOrder[] | null>(null);
   const [cancelling, setCancelling] = useState<SupervisorAgentOrder | null>(null);
+  const [postponing, setPostponing] = useState<SupervisorAgentOrder | null>(null);
   const { show } = useToast();
   const run = useSafeAction();
 
@@ -85,7 +87,10 @@ export default function AgentSupervisorOrdersPage() {
   const products = useResource<AgentProduct[]>(agentSupervisorService.products, [], CATALOG_CHANNELS);
   const items = useResource<AgentItem[]>(agentSupervisorService.items, [], CATALOG_CHANNELS);
 
-  const draftsOnPage = useMemo(() => orders.data.orders.filter((o) => o.status === "DRAFT"), [orders.data.orders]);
+  const draftsOnPage = useMemo(
+    () => orders.data.orders.filter((o) => o.status === "DRAFT" && !o.isPostponed),
+    [orders.data.orders]
+  );
   const selectedDrafts = useMemo(
     () => draftsOnPage.filter((o) => selectedIds.has(o.id)),
     [draftsOnPage, selectedIds]
@@ -127,6 +132,13 @@ export default function AgentSupervisorOrdersPage() {
     if (!editing) return false;
     const r = await run(() => agentSupervisorService.update(editing.id, input));
     if (r.ok) show("تم حفظ تعديلات الأوردر");
+    await orders.reload();
+    return r.ok;
+  };
+
+  const doPostpone = async (o: SupervisorAgentOrder, postponedTo: string | null) => {
+    const r = await run(() => agentSupervisorService.postpone(o.id, postponedTo));
+    if (r.ok) show(postponedTo ? `تم تأجيل الأوردر حتى ${postponedTo}` : "تم إلغاء التأجيل");
     await orders.reload();
     return r.ok;
   };
@@ -390,6 +402,7 @@ export default function AgentSupervisorOrdersPage() {
             onToggleSelectAllDrafts={toggleSelectAllDrafts}
             onEditOne={setEditing}
             onExportOne={(o) => setExporting([o])}
+            onPostponeOne={setPostponing}
             onCancelOne={setCancelling}
           />
           <PaginationBar
@@ -429,6 +442,14 @@ export default function AgentSupervisorOrdersPage() {
           order={cancelling}
           onClose={() => setCancelling(null)}
           onConfirm={(reason) => doCancel(cancelling, reason)}
+        />
+      )}
+      {postponing && (
+        <PostponeModal
+          open
+          order={postponing}
+          onClose={() => setPostponing(null)}
+          onConfirm={(d) => doPostpone(postponing, d)}
         />
       )}
     </AppLayout>

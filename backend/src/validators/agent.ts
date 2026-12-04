@@ -95,6 +95,10 @@ export const cancelOrderSchema = z.object({
   confirm: z.literal(true, { message: "يلزم تأكيد الإلغاء" }),
 });
 
+export const postponeOrderSchema = z.object({
+  postponedTo: isoDate.nullable(),
+});
+
 export const setPrefixSchema = z.object({
   prefix: z.number({ message: "Prefix يجب أن يكون رقماً" }).int("Prefix يجب أن يكون عدداً صحيحاً").min(1, "Prefix لا يقل عن 1").max(9_999_999, "Prefix كبير جداً"),
   // رقم البدء: أول رقم تسلسلي (رقم البوليصة = Prefix × 100 + رقم البدء). اختياري؛ يُضبط قبل إنشاء أي أوردر فقط

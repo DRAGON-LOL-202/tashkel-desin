@@ -3,6 +3,7 @@ import type { Prisma, SalesOrderStatus } from "../generated/prisma/client.ts";
 import { prisma } from "../db.js";
 import { isStaff, requireAdmin, requireAuth, requireRole, requireStaff } from "../middleware/auth.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { workDateOf } from "../utils/attendance.js";
 import { badRequest, conflict, forbidden, notFound } from "../utils/httpError.js";
 import { isSalesRole, isSalesRouteAllowed } from "../utils/inventoryAccess.js";
 import { num2, num3 } from "../utils/inventorySerialize.js";
@@ -398,12 +399,15 @@ salesRouter.patch(
       await lockOrder(tx, existing.id);
       const locked = await tx.salesOrder.findUniqueOrThrow({
         where: { id: existing.id },
-        select: { status: true, stockDeducted: true, returnFlagged: true, cancelledAt: true, shippedAt: true, deliveredAt: true, agentId: true, waybill: true },
+        select: { status: true, stockDeducted: true, returnFlagged: true, cancelledAt: true, shippedAt: true, deliveredAt: true, agentId: true, waybill: true, postponedTo: true },
       });
       if (locked.cancelledAt) throw conflict("هذا الأوردر ملغي ولا يمكن تعديله أو تنفيذه");
       if (body.status !== undefined) {
         const link = await tx.agentOrder.findFirst({ where: { salesOrderId: existing.id }, select: { status: true } });
         if (link?.status === "CANCELLED") throw conflict("هذا الأوردر ملغي ولا يمكن تغيير حالته");
+        if (DEDUCTING.has(body.status) && locked.postponedTo && locked.postponedTo > workDateOf(new Date())) {
+          throw conflict(`هذا الأوردر مؤجَّل حتى ${locked.postponedTo}؛ ألغِ التأجيل أولاً قبل التنفيذ`);
+        }
         if (link && (body.status === "SHIPPED" || body.status === "DELIVERED") && !locked.stockDeducted) {
           throw conflict("لا يمكن شحن أو تسليم أوردر لم يُنفَّذ بعد. اضغط «تم التنفيذ» أولاً.");
         }
@@ -420,9 +424,18 @@ salesRouter.patch(
       }
 
       let moved: LowStockTransition[] = [];
-      const statusTimestamps: { shippedAt?: Date | null; deliveredAt?: Date | null } = {};
+      const statusTimestamps: { shippedAt?: Date | null; deliveredAt?: Date | null; postponedTo?: string | null; postponedAt?: Date | null; postponedById?: string | null } = {};
       if (body.status !== undefined) {
         moved = await applyStatus(tx, existing.id, body.status, req.user!.id, body.damagedComponentIds);
+        if (DEDUCTING.has(body.status) && locked.postponedTo) {
+          statusTimestamps.postponedTo = null;
+          statusTimestamps.postponedAt = null;
+          statusTimestamps.postponedById = null;
+          await tx.agentOrder.updateMany({
+            where: { salesOrderId: existing.id },
+            data: { postponedTo: null, postponedAt: null, postponedById: null },
+          });
+        }
         if (body.status !== locked.status) {
           await tx.salesOrderStatusLog.create({
             data: { orderId: existing.id, event: "STATUS", fromValue: locked.status, toValue: body.status, byId: req.user!.id },

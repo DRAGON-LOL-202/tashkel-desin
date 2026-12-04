@@ -53,12 +53,20 @@ export const agentService = {
   async ordersPage(
     bucket: AgentBucket,
     q: string,
-    page?: { limit?: number; offset?: number }
-  ): Promise<{ orders: AgentOrder[]; total: number; hasMore: boolean }> {
-    return api<{ orders: AgentOrder[]; total: number; hasMore: boolean }>("/agent/orders", {
+    page?: { limit?: number; offset?: number },
+    month?: string
+  ): Promise<{
+    orders: AgentOrder[];
+    total: number;
+    hasMore: boolean;
+    months?: string[];
+    counts?: Partial<Record<AgentBucket, number>>;
+  }> {
+    return api("/agent/orders", {
       query: {
         bucket,
         q,
+        ...(month ? { month } : {}),
         ...(page?.limit !== undefined ? { limit: String(page.limit) } : {}),
         ...(page?.offset !== undefined ? { offset: String(page.offset) } : {}),
       },
@@ -86,6 +94,14 @@ export const agentService = {
 
   async cancel(id: string, reason: string): Promise<AgentOrder> {
     const { order } = await api<{ order: AgentOrder }>(`/agent/orders/${id}/cancel`, { method: "POST", body: { reason, confirm: true } });
+    return order;
+  },
+
+  async postpone(id: string, postponedTo: string | null): Promise<AgentOrder> {
+    const { order } = await api<{ order: AgentOrder }>(`/agent/orders/${id}/postpone`, {
+      method: "POST",
+      body: { postponedTo },
+    });
     return order;
   },
 };
@@ -135,6 +151,14 @@ export const agentSupervisorService = {
     const { order } = await api<{ order: SupervisorAgentOrder }>(`/agent-supervisor/orders/${id}/cancel`, {
       method: "POST",
       body: { reason, confirm: true },
+    });
+    return order;
+  },
+
+  async postpone(id: string, postponedTo: string | null): Promise<SupervisorAgentOrder> {
+    const { order } = await api<{ order: SupervisorAgentOrder }>(`/agent-supervisor/orders/${id}/postpone`, {
+      method: "POST",
+      body: { postponedTo },
     });
     return order;
   },

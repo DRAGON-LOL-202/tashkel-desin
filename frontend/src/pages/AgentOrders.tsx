@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
-import { Ban, ChevronDown, ChevronUp, Eye, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
+import { Ban, CalendarClock, ChevronDown, ChevronUp, Eye, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { AppLayout } from "../components/layout/AppLayout";
 import { Header } from "../components/header/Header";
 import { Badge } from "../components/ui/Badge";
@@ -7,17 +7,17 @@ import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { EmptyState } from "../components/ui/EmptyState";
-import { Input } from "../components/ui/Field";
+import { Input, Select } from "../components/ui/Field";
 import { PaginationBar } from "../components/ui/PaginationBar";
 import { ErrorState, LoadingState } from "../components/ui/StatusViews";
 import { useToast } from "../components/ui/ToastProvider";
 import { AgentOrderModal } from "../components/agent/AgentOrderModal";
-import { CancelModal } from "../components/agent/ExportCancelModals";
+import { CancelModal, PostponeModal } from "../components/agent/ExportCancelModals";
 import { WaybillPreviewModal } from "../components/agent/WaybillPreviewModal";
 import { waybillFromAgentOrder } from "../lib/waybillPdf";
 import { BUCKET_LABEL, BUCKET_ORDER, agentOrderBadge } from "../components/agent/meta";
 import { fmtMoney } from "../components/inventory/format";
-import { formatArabicDate } from "../lib/date";
+import { formatArabicDate, todayISO } from "../lib/date";
 import type { SyncChannel } from "../lib/liveSync";
 import { useResource } from "../hooks/useResource";
 import { useSafeAction } from "../hooks/useSafeAction";
@@ -28,9 +28,11 @@ interface AgentOrdersPageData {
   orders: AgentOrder[];
   total: number;
   hasMore: boolean;
+  months?: string[];
+  counts?: Partial<Record<AgentBucket, number>>;
 }
 
-const NO_ORDERS_PAGE: AgentOrdersPageData = { orders: [], total: 0, hasMore: false };
+const NO_ORDERS_PAGE: AgentOrdersPageData = { orders: [], total: 0, hasMore: false, months: [], counts: {} };
 const NO_PRODUCTS: AgentProduct[] = [];
 const NO_ITEMS: AgentItem[] = [];
 const NO_PAGES: AgentSalesPage[] = [];
@@ -42,13 +44,16 @@ const PROFILE_SYNC_CHANNELS: SyncChannel[] = ["accounting", "users"];
 
 // أوردراتي: مساحة الفتاة. ترى أوردراتها فقط وتدخل بيانات الفاتورة وتعاين البوليصة (بدون بطاقات العمولات، وبدون طباعة/PDF).
 export default function AgentOrdersPage() {
+  const currentMonth = todayISO().slice(0, 7);
   const [bucket, setBucket] = useState<AgentBucket>("all");
+  const [month, setMonth] = useState<string>(currentMonth);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<AgentOrder | "new" | null>(null);
   const [previewing, setPreviewing] = useState<AgentOrder | null>(null);
   const [expandedBoxes, setExpandedBoxes] = useState<Set<string>>(new Set());
   const [cancelling, setCancelling] = useState<AgentOrder | null>(null);
+  const [postponing, setPostponing] = useState<AgentOrder | null>(null);
   const [deleting, setDeleting] = useState<AgentOrder | null>(null);
 
   const { show } = useToast();
@@ -56,10 +61,17 @@ export default function AgentOrdersPage() {
 
   const q = search.trim();
   const ordersLoader = useCallback(
-    () => agentService.ordersPage(bucket, q, { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
-    [bucket, q, page]
+    () => agentService.ordersPage(bucket, q, { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }, month),
+    [bucket, q, page, month]
   );
   const orders = useResource<AgentOrdersPageData>(ordersLoader, NO_ORDERS_PAGE, ORDER_SYNC_CHANNELS);
+
+  const monthOptions = useMemo(() => {
+    const set = new Set<string>([currentMonth]);
+    if (month) set.add(month);
+    for (const m of orders.data.months ?? []) set.add(m);
+    return [...set].sort((a, b) => b.localeCompare(a));
+  }, [currentMonth, month, orders.data.months]);
   const products = useResource<AgentProduct[]>(agentService.products, NO_PRODUCTS, CATALOG_SYNC_CHANNELS);
   const items = useResource<AgentItem[]>(agentService.items, NO_ITEMS, CATALOG_SYNC_CHANNELS);
   const pages = useResource<AgentSalesPage[]>(agentService.pages, NO_PAGES, CATALOG_SYNC_CHANNELS);
@@ -100,6 +112,13 @@ export default function AgentOrdersPage() {
     return r.ok;
   };
 
+  const doPostpone = async (o: AgentOrder, postponedTo: string | null) => {
+    const r = await run(() => agentService.postpone(o.id, postponedTo));
+    if (r.ok) show(postponedTo ? `تم تأجيل الأوردر حتى ${postponedTo}` : "تم إلغاء التأجيل");
+    await refresh();
+    return r.ok;
+  };
+
   return (
     <AppLayout
       headerSlot={(openMobileNav) => (
@@ -122,21 +141,49 @@ export default function AgentOrdersPage() {
       )}
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="تصفية الأوردرات">
-          {BUCKET_ORDER.map((b) => (
-            <button
-              key={b}
-              role="tab"
-              aria-selected={bucket === b}
-              onClick={() => {
-                setBucket(b);
-                setPage(1);
-              }}
-              className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${bucket === b ? "border-primary-deep bg-primary/15 text-primary-deep" : "border-border text-muted hover:text-text"}`}
-            >
-              {BUCKET_LABEL[b]}
-            </button>
+        <Select
+          aria-label="تصفية بالشهر"
+          value={month}
+          onChange={(e) => {
+            setMonth(e.target.value);
+            setPage(1);
+          }}
+          className="!w-44"
+        >
+          <option value="">كل الشهور</option>
+          {monthOptions.map((m) => (
+            <option key={m} value={m}>
+              {formatArabicDate(`${m}-01`, "MMMM yyyy")}
+            </option>
           ))}
+        </Select>
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="تصفية الأوردرات">
+          {BUCKET_ORDER.map((b) => {
+            const count = orders.data.counts?.[b];
+            return (
+              <button
+                key={b}
+                role="tab"
+                aria-selected={bucket === b}
+                onClick={() => {
+                  setBucket(b);
+                  setPage(1);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${bucket === b ? "border-primary-deep bg-primary/15 text-primary-deep" : "border-border text-muted hover:text-text"}`}
+              >
+                <span>{BUCKET_LABEL[b]}</span>
+                {count !== undefined && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums leading-none ${
+                      bucket === b ? "bg-primary-deep text-background" : "bg-border/70 text-muted"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
         <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
           <Search size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted" />
@@ -184,6 +231,7 @@ export default function AgentOrdersPage() {
             const badge = agentOrderBadge(o);
             const isDraft = o.status === "DRAFT";
             const canCancelOrder = o.status === "EXPORTED" && (o.salesStatus === null || o.salesStatus === "REGISTERED");
+            const canPostpone = isDraft || canCancelOrder;
             const hasComponents = o.lines.some((l) => l.components.length > 0);
             const isExpanded = expandedBoxes.has(o.id);
             return (
@@ -232,6 +280,11 @@ export default function AgentOrdersPage() {
                   </p>
                   {o.customerAddress && <p className="text-xs text-muted sm:col-span-2">{o.customerAddress}</p>}
                   {o.notes && <p className="text-xs text-muted sm:col-span-2">ملاحظات: {o.notes}</p>}
+                  {o.isPostponed && o.postponedTo && (
+                    <p className="text-xs font-medium text-[#7C3AED] sm:col-span-2">
+                      مؤجَّل حتى: {formatArabicDate(o.postponedTo, "EEEE، d MMMM yyyy")}
+                    </p>
+                  )}
                   {o.status === "CANCELLED" && <p className="text-xs text-problem sm:col-span-2">سبب الإلغاء: {o.cancelReason}</p>}
                 </div>
 
@@ -265,8 +318,13 @@ export default function AgentOrdersPage() {
                 )}
 
                 <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5">
-                  {isDraft && (
+                  {isDraft && !o.isPostponed && (
                     <span className="me-auto text-[11px] text-muted">بانتظار التصدير عبر مشرف الفتيات</span>
+                  )}
+                  {canPostpone && (
+                    <Button size="sm" variant="secondary" icon={<CalendarClock size={13} />} onClick={() => setPostponing(o)}>
+                      {o.isPostponed ? "تعديل التأجيل" : "تأجيل الأوردر"}
+                    </Button>
                   )}
                   <Button size="sm" variant="secondary" icon={<Eye size={14} />} onClick={() => setPreviewing(o)}>
                     معاينة البوليصة
@@ -343,6 +401,7 @@ export default function AgentOrdersPage() {
         />
       )}
       {cancelling && <CancelModal open order={cancelling} onClose={() => setCancelling(null)} onConfirm={(reason) => doCancel(cancelling, reason)} />}
+      {postponing && <PostponeModal open order={postponing} onClose={() => setPostponing(null)} onConfirm={(d) => doPostpone(postponing, d)} />}
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} onConfirm={() => deleting && void doDelete(deleting)} title="حذف المسودة؟" description={deleting ? `سيُحذف الأوردر ${deleting.waybill} نهائياً قبل التصدير، ولن يُعاد استخدام رقمه.` : undefined} confirmLabel="حذف" />
     </AppLayout>
   );

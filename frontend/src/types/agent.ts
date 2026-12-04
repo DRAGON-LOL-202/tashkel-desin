@@ -4,7 +4,7 @@ import type { SalesOrderStatus } from "./sales";
 export type AgentOrderStatus = "DRAFT" | "EXPORTED" | "CANCELLED";
 
 /** فلاتر التصنيف (تطابق BUCKETS في الباكند) */
-export type AgentBucket = "all" | "draft" | "exported" | "executed" | "shipped" | "delivered" | "returned" | "cancelled";
+export type AgentBucket = "all" | "draft" | "postponed" | "exported" | "executed" | "shipped" | "delivered" | "returned" | "cancelled";
 
 /** محتوى بوكس: صنف وكمية الوحدة الواحدة (بلا أي سعر) */
 export interface AgentComponent {
@@ -17,6 +17,7 @@ export interface AgentComponent {
 export interface AgentProductComponent extends AgentComponent {
   addPrice: number;
   removePrice: number;
+  availableQty?: number;
 }
 
 export interface AgentProduct {
@@ -28,13 +29,14 @@ export interface AgentProduct {
   components: AgentProductComponent[];
 }
 
-/** صنف مخزون يمكن إضافته إلى محتويات بوكس (اسم ووحدة وأسعار إضافة/حذف فقط) */
+/** صنف مخزون يمكن إضافته إلى محتويات بوكس (اسم ووحدة وأسعار إضافة/حذف فقط + الرصيد المتاح) */
 export interface AgentItem {
   id: string;
   name: string;
   unit: string;
   addPrice: number;
   removePrice: number;
+  availableQty?: number;
 }
 
 export interface AgentOrderLine {
@@ -59,6 +61,8 @@ export interface AgentOrder {
   notes: string;
   salesPageId?: string | null;
   salesPageName?: string | null;
+  postponedTo?: string | null;
+  isPostponed?: boolean;
   /** سعر الخروج (مجموع أسعار البوكسات التي أدخلتها الفتاة، أو تلقائي من المكونات للأوردرات القديمة) */
   sellPrice: number;
   shippingPrice?: number | null;
@@ -286,6 +290,7 @@ export interface SupervisorAgentOrder extends AgentOrder {
 export interface SupervisorStatusCounts {
   all: number;
   DRAFT: number;
+  POSTPONED: number;
   EXPORTED: number;
   CANCELLED: number;
 }

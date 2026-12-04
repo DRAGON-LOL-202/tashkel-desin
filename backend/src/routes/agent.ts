@@ -3,11 +3,12 @@ import type { Prisma } from "../generated/prisma/client.ts";
 import { prisma } from "../db.js";
 import { requireAuth, requireRole, requireStaff } from "../middleware/auth.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { workDateOf } from "../utils/attendance.js";
 import { badRequest, conflict, forbidden, notFound } from "../utils/httpError.js";
 import { BUCKETS, calcAdjustedBoxPriceCents, centsToDecimalString, fromCents, matchesBucket, summarize, toCents, waybillNumber, waybillUpperBound, type AccountingRow, type Bucket } from "../utils/agentMath.js";
 import { itemSelect, orderSellCents } from "../utils/salesSerialize.js";
 import { num2, num3 } from "../utils/inventorySerialize.js";
-import { cancelOrderSchema, createAgentOrderSchema, createSalesPageSchema, exportOrdersSchema, setPrefixSchema, updateAgentOrderSchema, updateSalesPageSchema } from "../validators/agent.js";
+import { cancelOrderSchema, createAgentOrderSchema, createSalesPageSchema, exportOrdersSchema, postponeOrderSchema, setPrefixSchema, updateAgentOrderSchema, updateSalesPageSchema } from "../validators/agent.js";
 
 // نظام أوردرات الفتيات — مساحة الفتاة. كل استعلام هنا مقيَّد بـ agentId = المستخدم الحالي من التوكن (لا يُقبل معرّف فتاة من الجسم/المسار)،
 // فأي أوردر لفتاة أخرى يردّ 404 ولا يُكشف وجوده.
@@ -35,6 +36,7 @@ const agentOrderInclude = {
       status: true,
       returnFlagged: true,
       stockDeducted: true,
+      cancelledAt: true,
       lines: {
         select: {
           quantity: true,
@@ -80,11 +82,30 @@ type LineRow = AgentOrderRow["lines"][number];
 /** محتويات البند الفعلية: المعدَّلة إن وُجدت، وإلا محتويات المنتج الثابت (أسطر أُنشئت قبل ميزة التعديل) */
 const effectiveComponents = (l: LineRow) => (l.components.length > 0 ? l.components : (l.product?.components ?? []));
 
+const todayLocal = () => workDateOf(new Date());
+
+function isOrderPostponed(
+  o: {
+    status: string;
+    postponedTo: string | null;
+    salesOrder?: { status: string; stockDeducted: boolean; cancelledAt?: Date | null } | null;
+  },
+  today: string = todayLocal()
+): boolean {
+  if (!o.postponedTo || o.postponedTo <= today || o.status === "CANCELLED") return false;
+  if (o.status === "DRAFT") return true;
+  if (o.status === "EXPORTED") {
+    return !o.salesOrder || (o.salesOrder.status === "REGISTERED" && !o.salesOrder.stockDeducted && !o.salesOrder.cancelledAt);
+  }
+  return false;
+}
+
 /** الفتاة ترى بيانات الفاتورة وأسعار البوكسات/الشحن/العربون التي أدخلتها فقط؛ لا ترى أسعار مكونات المخزون ولا التكاليف */
-export function serializeAgentOrder(o: AgentOrderRow) {
+export function serializeAgentOrder(o: AgentOrderRow, today: string = todayLocal()) {
   const exitCents = agentExitCents(o);
   const shipCents = toCents(o.shippingPrice);
   const depositCents = toCents(o.deposit);
+  const postponed = isOrderPostponed(o, today);
   return {
     id: o.id,
     seq: o.seq,
@@ -96,6 +117,8 @@ export function serializeAgentOrder(o: AgentOrderRow) {
     notes: o.notes,
     salesPageId: o.salesPageId ?? null,
     salesPageName: o.salesPage?.name ?? null,
+    postponedTo: postponed ? o.postponedTo : null,
+    isPostponed: postponed,
     sellPrice: fromCents(exitCents),
     ...(o.shippingPrice !== null
       ? {
@@ -323,7 +346,7 @@ async function listAgentProducts() {
       fixedPrice: true,
       components: {
         orderBy: { id: "asc" },
-        select: { itemId: true, quantity: true, item: { select: { name: true, unit: true, addPrice: true, removePrice: true } } },
+        select: { itemId: true, quantity: true, item: { select: { name: true, unit: true, addPrice: true, removePrice: true, quantity: true } } },
       },
     },
   });
@@ -338,6 +361,7 @@ async function listAgentProducts() {
       quantity: num3(c.quantity),
       addPrice: num2(c.item.addPrice),
       removePrice: num2(c.item.removePrice),
+      availableQty: num3(c.item.quantity),
     })),
   }));
 }
@@ -346,7 +370,7 @@ async function listAgentItems() {
   const items = await prisma().inventoryItem.findMany({
     where: { isActive: true, category: { group: { key: ACCESSORIES_GROUP_KEY } } },
     orderBy: { name: "asc" },
-    select: { id: true, name: true, unit: true, addPrice: true, removePrice: true },
+    select: { id: true, name: true, unit: true, addPrice: true, removePrice: true, quantity: true },
   });
   return items.map((i) => ({
     id: i.id,
@@ -354,10 +378,11 @@ async function listAgentItems() {
     unit: i.unit,
     addPrice: num2(i.addPrice),
     removePrice: num2(i.removePrice),
+    availableQty: num3(i.quantity),
   }));
 }
 
-// البوكسات المتاحة للاختيار: الاسم والسعر الثابت ومحتوياته (صنف + كمية + أسعار الإضافة والحذف)؛ بلا تكلفة ولا سعر مخزون ولا رصيد مخزون
+// البوكسات المتاحة للاختيار: الاسم والسعر الثابت ومحتوياته (صنف + كمية + أسعار الإضافة والحذف + الرصيد المتاح)؛ بلا تكلفة ولا سعر مخزون
 agentRouter.get(
   "/products",
   asyncHandler(async (_req, res) => {
@@ -365,7 +390,7 @@ agentRouter.get(
   })
 );
 
-// أصناف الإكسسوارات والهدايا المفعّلة فقط لإضافتها إلى محتويات بوكس (بلا تكلفة ولا سعر مخزون ولا أرصدة)
+// أصناف الإكسسوارات والهدايا المفعّلة فقط لإضافتها إلى محتويات بوكس (بلا تكلفة ولا سعر مخزون؛ تشمل الرصيد المتاح)
 agentRouter.get(
   "/items",
   asyncHandler(async (_req, res) => {
@@ -373,14 +398,28 @@ agentRouter.get(
   })
 );
 
-function bucketWhere(bucket: Bucket): Prisma.AgentOrderWhereInput {
+const postponedWhere = (today: string): Prisma.AgentOrderWhereInput => ({
+  status: { not: "CANCELLED" },
+  postponedTo: { gt: today },
+  OR: [
+    { status: "DRAFT" },
+    { status: "EXPORTED", salesOrder: { is: { status: "REGISTERED", stockDeducted: false, cancelledAt: null } } },
+  ],
+});
+
+function bucketWhere(bucket: Bucket, today: string): Prisma.AgentOrderWhereInput {
   switch (bucket) {
     case "all":
       return {};
     case "draft":
-      return { status: "DRAFT" };
+      return { status: "DRAFT", OR: [{ postponedTo: null }, { postponedTo: { lte: today } }] };
+    case "postponed":
+      return postponedWhere(today);
     case "exported":
-      return { status: "EXPORTED" };
+      return {
+        status: "EXPORTED",
+        OR: [{ postponedTo: null }, { postponedTo: { lte: today } }, { salesOrder: { is: { status: { not: "REGISTERED" } } } }],
+      };
     case "cancelled":
       return { status: "CANCELLED" };
     case "returned":
@@ -394,24 +433,40 @@ function bucketWhere(bucket: Bucket): Prisma.AgentOrderWhereInput {
   }
 }
 
+const agentMonthRe = /^(\d{4})-(0[1-9]|1[0-2])$/;
+
 agentRouter.get(
   "/orders",
   asyncHandler(async (req, res) => {
+    const today = todayLocal();
     const bucketRaw = typeof req.query.bucket === "string" ? req.query.bucket : "all";
     const bucket: Bucket = (BUCKETS as readonly string[]).includes(bucketRaw) ? (bucketRaw as Bucket) : "all";
     const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 80) : "";
+    const monthRaw = typeof req.query.month === "string" ? req.query.month.trim() : "";
+    const monthMatch = agentMonthRe.exec(monthRaw);
+    let monthRange: { gte: string; lte: string } | undefined;
+    if (monthMatch) {
+      const y = Number(monthMatch[1]);
+      const m = Number(monthMatch[2]);
+      const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      monthRange = { gte: `${monthMatch[1]}-${monthMatch[2]}-01`, lte: `${monthMatch[1]}-${monthMatch[2]}-${String(lastDay).padStart(2, "0")}` };
+    }
     const rawLimit = Number(req.query.limit);
     const rawOffset = Number(req.query.offset);
     const limit = Number.isInteger(rawLimit) && rawLimit >= 1 ? Math.min(rawLimit, 1000) : 500;
     const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
-    const where: Prisma.AgentOrderWhereInput = {
+    const baseWhere: Prisma.AgentOrderWhereInput = {
       agentId: req.user!.id,
-      ...bucketWhere(bucket),
+      ...(monthRange ? { date: monthRange } : {}),
       ...(q
         ? { OR: [{ waybill: { contains: q } }, { customerName: { contains: q, mode: "insensitive" as const } }, { customerPhone: { contains: q } }] }
         : {}),
     };
-    const [rows, total] = await Promise.all([
+    const where: Prisma.AgentOrderWhereInput = {
+      ...baseWhere,
+      ...bucketWhere(bucket, today),
+    };
+    const [rows, total, monthRows, summaryRows] = await Promise.all([
       prisma().agentOrder.findMany({
         where,
         include: agentOrderInclude,
@@ -420,9 +475,52 @@ agentRouter.get(
         skip: offset,
       }),
       prisma().agentOrder.count({ where }),
+      prisma().$queryRaw<{ m: string }[]>`
+        SELECT DISTINCT SUBSTRING("date", 1, 7) AS m FROM "AgentOrder" WHERE "agentId" = ${req.user!.id} ORDER BY m DESC
+      `,
+      prisma().agentOrder.findMany({
+        where: baseWhere,
+        select: {
+          status: true,
+          postponedTo: true,
+          salesOrder: { select: { status: true, returnFlagged: true, stockDeducted: true, cancelledAt: true } },
+        },
+      }),
     ]);
-    const orders = rows.map(serializeAgentOrder);
-    res.json({ orders, total, hasMore: offset + orders.length < total });
+
+    const counts: Record<Bucket, number> = {
+      all: 0,
+      draft: 0,
+      postponed: 0,
+      exported: 0,
+      executed: 0,
+      shipped: 0,
+      delivered: 0,
+      returned: 0,
+      cancelled: 0,
+    };
+    for (const r of summaryRows) {
+      const accRow: AccountingRow = {
+        agentStatus: r.status,
+        salesStatus: (r.salesOrder?.status ?? null) as AccountingRow["salesStatus"],
+        returnFlagged: r.salesOrder?.returnFlagged ?? false,
+        postponed: isOrderPostponed(r, today),
+        sellCents: 0,
+        shippingCents: 0,
+      };
+      for (const b of BUCKETS) {
+        if (matchesBucket(accRow, b)) counts[b]++;
+      }
+    }
+
+    const orders = rows.map((r) => serializeAgentOrder(r, today));
+    res.json({
+      orders,
+      total,
+      hasMore: offset + orders.length < total,
+      months: monthRows.map((x) => x.m),
+      counts,
+    });
   })
 );
 
@@ -590,6 +688,9 @@ async function exportAgentOrder(actorId: string, orderId: string) {
       },
     });
     if (order.lines.length === 0) throw badRequest(`الأوردر ${order.waybill} بلا منتجات`);
+    if (order.postponedTo && order.postponedTo > todayLocal()) {
+      throw conflict(`الأوردر مؤجَّل حتى ${order.postponedTo} — ألغِ التأجيل أولاً للتصدير`);
+    }
     const products = await loadActiveProducts(tx, order.lines.map((l) => l.productId).filter((v): v is string => v !== null));
     if (order.lines.some((l) => l.productId === null)) throw badRequest(`الأوردر ${order.waybill} يحتوي منتجاً لم يعد موجوداً`);
     const dup = await tx.salesOrder.findFirst({ where: { waybill: { equals: order.waybill, mode: "insensitive" } }, select: { id: true } });
@@ -626,7 +727,16 @@ async function exportAgentOrder(actorId: string, orderId: string) {
     });
     await tx.agentOrder.update({
       where: { id: orderId },
-      data: { status: "EXPORTED", exportedAt: new Date(), exportedById: actorId, salesOrderId: salesOrder.id, sellPrice: centsToDecimalString(exitCents) },
+      data: {
+        status: "EXPORTED",
+        exportedAt: new Date(),
+        exportedById: actorId,
+        salesOrderId: salesOrder.id,
+        sellPrice: centsToDecimalString(exitCents),
+        postponedTo: null,
+        postponedAt: null,
+        postponedById: null,
+      },
     });
     await tx.salesOrderStatusLog.create({ data: { orderId: salesOrder.id, event: "EXPORT", fromValue: null, toValue: order.waybill, byId: actorId } });
     return { id: orderId, result: "EXPORTED" as const };
@@ -673,13 +783,83 @@ async function cancelExportedAgentOrder(actorId: string, orderId: string, reason
       if (so && (so.stockDeducted || so.status !== "REGISTERED")) {
         throw conflict("لا يمكن إلغاء أوردر بعد تنفيذه أو شحنه أو تسليمه. تواصل مع المشرف أو الإدارة لتسجيل مرتجع.");
       }
-      await tx.salesOrder.update({ where: { id: locked.salesOrderId }, data: { cancelledAt: now, cancelReason: reason, cancelledById: actorId } });
+      await tx.salesOrder.update({
+        where: { id: locked.salesOrderId },
+        data: { cancelledAt: now, cancelReason: reason, cancelledById: actorId, postponedTo: null, postponedAt: null, postponedById: null },
+      });
       await tx.salesOrderStatusLog.create({ data: { orderId: locked.salesOrderId, event: "CANCEL", fromValue: null, toValue: reason.slice(0, 200), byId: actorId } });
     }
-    await tx.agentOrder.update({ where: { id: locked.id }, data: { status: "CANCELLED", cancelledAt: now, cancelReason: reason, cancelledById: actorId } });
+    await tx.agentOrder.update({
+      where: { id: locked.id },
+      data: { status: "CANCELLED", cancelledAt: now, cancelReason: reason, cancelledById: actorId, postponedTo: null, postponedAt: null, postponedById: null },
+    });
     return locked.id;
   });
 }
+
+/** تأجيل أوردر (غير مصدَّر أو مصدَّر قبل التنفيذ فقط) أو إلغاء تأجيله. */
+async function postponeAgentOrder(actorId: string, orderId: string, postponedTo: string | null, restrictToAgentId?: string) {
+  const today = todayLocal();
+  if (postponedTo !== null && postponedTo <= today) {
+    throw badRequest("تاريخ التأجيل يجب أن يكون بعد تاريخ اليوم");
+  }
+  return prisma().$transaction(async (tx) => {
+    let locked: { id: string; status: string; salesOrderId: string | null };
+    if (restrictToAgentId) {
+      locked = await lockOwnOrder(tx, restrictToAgentId, orderId);
+    } else {
+      const rows = await tx.$queryRaw<{ id: string; status: string; salesOrderId: string | null }[]>`
+        SELECT "id","status"::text AS "status","salesOrderId" FROM "AgentOrder" WHERE "id" = ${orderId} FOR UPDATE
+      `;
+      if (rows.length === 0) throw notFound("الأوردر غير موجود");
+      locked = rows[0];
+    }
+    if (locked.status === "CANCELLED") throw conflict("لا يمكن تأجيل أوردر ملغي");
+    const now = new Date();
+    const postponeData = {
+      postponedTo,
+      postponedAt: postponedTo ? now : null,
+      postponedById: postponedTo ? actorId : null,
+    };
+    if (locked.salesOrderId) {
+      await tx.$queryRaw`SELECT "id" FROM "SalesOrder" WHERE "id" = ${locked.salesOrderId} FOR UPDATE`;
+      const so = await tx.salesOrder.findUnique({
+        where: { id: locked.salesOrderId },
+        select: { status: true, stockDeducted: true, cancelledAt: true, postponedTo: true },
+      });
+      if (so?.cancelledAt) throw conflict("لا يمكن تأجيل أوردر ملغي");
+      if (so && (so.stockDeducted || so.status !== "REGISTERED")) {
+        throw conflict("لا يمكن تأجيل أوردر بعد تنفيذه أو شحنه أو تسليمه");
+      }
+      await tx.salesOrder.update({ where: { id: locked.salesOrderId }, data: postponeData });
+      await tx.salesOrderStatusLog.create({
+        data: {
+          orderId: locked.salesOrderId,
+          event: postponedTo ? "POSTPONE" : "POSTPONE_CLEAR",
+          fromValue: so?.postponedTo ?? null,
+          toValue: postponedTo,
+          byId: actorId,
+        },
+      });
+    }
+    await tx.agentOrder.update({ where: { id: locked.id }, data: postponeData });
+    return locked.id;
+  });
+}
+
+// تأجيل أوردر (أو إلغاء التأجيل بـ postponedTo: null) قبل التنفيذ: للفتاة على أوردراتها فقط
+agentRouter.post(
+  "/orders/:id/postpone",
+  asyncHandler(async (req, res) => {
+    const body = postponeOrderSchema.parse(req.body);
+    const agentId = req.user!.id;
+    const orderId = idOf(req.params.id);
+    if (!orderId) throw notFound("الأوردر غير موجود");
+    const updatedId = await postponeAgentOrder(agentId, orderId, body.postponedTo, agentId);
+    const updated = await prisma().agentOrder.findUniqueOrThrow({ where: { id: updatedId }, include: agentOrderInclude });
+    res.json({ order: serializeAgentOrder(updated) });
+  })
+);
 
 // إلغاء بعد التصدير وقبل التنفيذ فقط: سبب إلزامي + تأكيد، يُحفظ السجل ويبقى الأوردر ورقم بوليصته. بعد التنفيذ يُعالج عبر المرتجع من المشرف/الإدارة.
 agentRouter.post(
@@ -898,9 +1078,9 @@ const supervisorOrderInclude = {
 } satisfies Prisma.AgentOrderInclude;
 type SupervisorOrderRow = Prisma.AgentOrderGetPayload<{ include: typeof supervisorOrderInclude }>;
 
-function serializeSupervisorOrder(o: SupervisorOrderRow) {
+function serializeSupervisorOrder(o: SupervisorOrderRow, today: string = todayLocal()) {
   return {
-    ...serializeAgentOrder(o),
+    ...serializeAgentOrder(o, today),
     agentId: o.agentId,
     agentName: o.agent.name,
     boxName: o.lines.map((l) => (l.quantity > 1 ? `${l.productName} × ${l.quantity}` : l.productName)).join("، "),
@@ -961,12 +1141,24 @@ agentSupervisorRouter.get(
       });
     }
 
+    const today = todayLocal();
     const baseWhere: Prisma.AgentOrderWhereInput = baseAnd.length > 0 ? { AND: baseAnd } : {};
-    const statusFilter =
-      statusRaw === "DRAFT" || statusRaw === "EXPORTED" || statusRaw === "CANCELLED" ? statusRaw : undefined;
-    const where: Prisma.AgentOrderWhereInput = statusFilter ? { ...baseWhere, status: statusFilter } : baseWhere;
+    const statusWhere: Prisma.AgentOrderWhereInput =
+      statusRaw === "DRAFT"
+        ? { status: "DRAFT", OR: [{ postponedTo: null }, { postponedTo: { lte: today } }] }
+        : statusRaw === "POSTPONED"
+          ? postponedWhere(today)
+          : statusRaw === "EXPORTED"
+            ? {
+                status: "EXPORTED",
+                OR: [{ postponedTo: null }, { postponedTo: { lte: today } }, { salesOrder: { is: { status: { not: "REGISTERED" } } } }],
+              }
+            : statusRaw === "CANCELLED"
+              ? { status: "CANCELLED" }
+              : {};
+    const where: Prisma.AgentOrderWhereInput = { ...baseWhere, ...statusWhere };
 
-    const [rows, total, grouped] = await Promise.all([
+    const [rows, total, countRows] = await Promise.all([
       prisma().agentOrder.findMany({
         where,
         include: supervisorOrderInclude,
@@ -975,20 +1167,23 @@ agentSupervisorRouter.get(
         skip: offset,
       }),
       prisma().agentOrder.count({ where }),
-      prisma().agentOrder.groupBy({
-        by: ["status"],
+      prisma().agentOrder.findMany({
         where: baseWhere,
-        _count: { _all: true },
+        select: {
+          status: true,
+          postponedTo: true,
+          salesOrder: { select: { status: true, stockDeducted: true, cancelledAt: true } },
+        },
       }),
     ]);
 
-    const counts = { all: 0, DRAFT: 0, EXPORTED: 0, CANCELLED: 0 };
-    for (const g of grouped) {
-      counts[g.status] = g._count._all;
-      counts.all += g._count._all;
+    const counts = { all: countRows.length, DRAFT: 0, POSTPONED: 0, EXPORTED: 0, CANCELLED: 0 };
+    for (const r of countRows) {
+      if (isOrderPostponed(r, today)) counts.POSTPONED++;
+      else counts[r.status]++;
     }
 
-    const orders = rows.map(serializeSupervisorOrder);
+    const orders = rows.map((r) => serializeSupervisorOrder(r, today));
     res.json({ orders, total, hasMore: offset + orders.length < total, counts });
   })
 );
@@ -1009,7 +1204,7 @@ agentSupervisorRouter.post(
       }
     }
     const fresh = await prisma().agentOrder.findMany({ where: { id: { in: ids } }, include: supervisorOrderInclude });
-    res.json({ results, orders: fresh.map(serializeSupervisorOrder) });
+    res.json({ results, orders: fresh.map((r) => serializeSupervisorOrder(r)) });
   })
 );
 
@@ -1050,6 +1245,19 @@ agentSupervisorRouter.post(
     if (!orderId) throw notFound("الأوردر غير موجود");
     const cancelledId = await cancelExportedAgentOrder(req.user!.id, orderId, body.reason);
     const updated = await prisma().agentOrder.findUniqueOrThrow({ where: { id: cancelledId }, include: supervisorOrderInclude });
+    res.json({ order: serializeSupervisorOrder(updated) });
+  })
+);
+
+// تأجيل أوردر (أو إلغاء تأجيله بـ postponedTo: null) عبر مشرف الفتيات أو الإدارة
+agentSupervisorRouter.post(
+  "/orders/:id/postpone",
+  asyncHandler(async (req, res) => {
+    const body = postponeOrderSchema.parse(req.body);
+    const orderId = idOf(req.params.id);
+    if (!orderId) throw notFound("الأوردر غير موجود");
+    const updatedId = await postponeAgentOrder(req.user!.id, orderId, body.postponedTo);
+    const updated = await prisma().agentOrder.findUniqueOrThrow({ where: { id: updatedId }, include: supervisorOrderInclude });
     res.json({ order: serializeSupervisorOrder(updated) });
   })
 );

@@ -93,6 +93,17 @@ export function AgentOrderModal({ open, onClose, products, items, pages, editing
     return map;
   }, [products, items]);
 
+  const itemStock = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of products) {
+      for (const c of p.components) if (c.availableQty !== undefined) map.set(c.itemId, c.availableQty);
+    }
+    for (const it of items) {
+      if (it.availableQty !== undefined) map.set(it.id, it.availableQty);
+    }
+    return map;
+  }, [products, items]);
+
   const selectablePages = useMemo(() => {
     if (editing?.salesPageId && editing.salesPageName && !pages.some((p) => p.id === editing.salesPageId)) {
       return [{ id: editing.salesPageId, name: `${editing.salesPageName} (موقوفة)` }, ...pages];
@@ -362,6 +373,7 @@ export function AgentOrderModal({ open, onClose, products, items, pages, editing
                         <div className="flex flex-col gap-1.5">
                           {l.components.map((c) => {
                             const prices = itemPrices.get(c.itemId);
+                            const stock = itemStock.get(c.itemId);
                             const priceHint =
                               prices && (prices.addPrice > 0 || prices.removePrice > 0)
                                 ? [prices.addPrice > 0 ? `+${fmtMoney(prices.addPrice)}` : "", prices.removePrice > 0 ? `-${fmtMoney(prices.removePrice)}` : ""].filter(Boolean).join(" / ")
@@ -371,6 +383,16 @@ export function AgentOrderModal({ open, onClose, products, items, pages, editing
                                 <span className="min-w-0 flex-1 truncate text-sm text-text">
                                   {c.itemName}
                                   {priceHint && <span className="ms-1.5 text-[11px] text-muted">({priceHint})</span>}
+                                  {stock !== undefined &&
+                                    (stock <= 0 ? (
+                                      <span className="ms-1.5 inline-block rounded-full bg-problem/15 px-1.5 py-0.5 text-[10px] font-semibold text-problem">
+                                        منتهي
+                                      </span>
+                                    ) : (
+                                      <span className="ms-1.5 inline-block rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-primary-deep">
+                                        متوفر: {fmtQty(stock)}
+                                      </span>
+                                    ))}
                                 </span>
                                 <Input aria-label={`كمية ${c.itemName}`} dir="ltr" inputMode="decimal" value={c.quantity} onChange={(e) => setComp(l.key, c.itemId, { quantity: e.target.value })} className="!w-20 !px-2 text-center" />
                                 <span className="w-12 truncate text-xs text-muted">{c.unit}</span>
@@ -414,11 +436,20 @@ export function AgentOrderModal({ open, onClose, products, items, pages, editing
                               <option value="">+ إضافة صنف (إكسسوارات وهدايا)…</option>
                               {items
                                 .filter((it) => !l.itemQuery.trim() || it.name.toLowerCase().includes(l.itemQuery.trim().toLowerCase()))
-                                .map((it) => (
-                                  <option key={it.id} value={it.id}>
-                                    {it.addPrice > 0 ? `${it.name} (+${fmtMoney(it.addPrice)})` : it.name}
-                                  </option>
-                                ))}
+                                .map((it) => {
+                                  const priceText = it.addPrice > 0 ? ` (+${fmtMoney(it.addPrice)})` : "";
+                                  const stockText =
+                                    it.availableQty === undefined
+                                      ? ""
+                                      : it.availableQty <= 0
+                                        ? " — منتهي"
+                                        : ` — متوفر: ${fmtQty(it.availableQty)}`;
+                                  return (
+                                    <option key={it.id} value={it.id}>
+                                      {`${it.name}${priceText}${stockText}`}
+                                    </option>
+                                  );
+                                })}
                             </Select>
                             {isCustom(l) && (
                               <Button type="button" variant="ghost" size="sm" icon={<RotateCcw size={14} />} onClick={() => setLine(l.key, { components: defaultsOf(l.productId) })}>

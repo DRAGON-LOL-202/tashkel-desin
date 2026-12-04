@@ -72,6 +72,8 @@ export interface AccountingRow {
   /** حالة أوردر المبيعات المرتبط (null للمسودة) */
   salesStatus: SalesStatus | null;
   returnFlagged: boolean;
+  /** هل الأوردر مؤجَّل حالياً إلى تاريخ لاحق؟ (لا يمنع دخول المسلَّم في الحسابات لو حدث، فقط للتبويب) */
+  postponed?: boolean;
   /** سعر الخروج من المخزون (مكوّنات البوكس × سعر بيع الصنف بالمخزون) */
   sellCents: number;
   /** سعر الخروج الفعلي الذي أدخلته الفتاة (وإن غاب يساوي sellCents) */
@@ -79,7 +81,7 @@ export interface AccountingRow {
   shippingCents: number;
 }
 
-export const BUCKETS = ["all", "draft", "exported", "executed", "shipped", "delivered", "returned", "cancelled"] as const;
+export const BUCKETS = ["all", "draft", "postponed", "exported", "executed", "shipped", "delivered", "returned", "cancelled"] as const;
 export type Bucket = (typeof BUCKETS)[number];
 
 const isLive = (r: AccountingRow) => r.agentStatus === "EXPORTED" && r.salesStatus !== null;
@@ -95,8 +97,9 @@ export const isExecuted = (r: AccountingRow) =>
 export function matchesBucket(r: AccountingRow, b: Bucket): boolean {
   switch (b) {
     case "all": return true;
-    case "draft": return r.agentStatus === "DRAFT";
-    case "exported": return r.agentStatus === "EXPORTED";
+    case "draft": return r.agentStatus === "DRAFT" && !r.postponed;
+    case "postponed": return r.postponed === true;
+    case "exported": return r.agentStatus === "EXPORTED" && !(r.postponed && r.salesStatus === "REGISTERED");
     case "executed": return isExecuted(r);
     case "shipped": return isShipped(r);
     case "delivered": return isDelivered(r);

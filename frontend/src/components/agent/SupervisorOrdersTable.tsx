@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Ban, Eye, Pencil, Phone, Send } from "lucide-react";
+import { Ban, CalendarClock, Eye, Pencil, Phone, Send } from "lucide-react";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { fmtMoney } from "../inventory/format";
@@ -16,6 +16,7 @@ interface SupervisorOrdersTableProps {
   onToggleSelectAllDrafts: (checked: boolean) => void;
   onEditOne: (o: SupervisorAgentOrder) => void;
   onExportOne: (o: SupervisorAgentOrder) => void;
+  onPostponeOne: (o: SupervisorAgentOrder) => void;
   onCancelOne: (o: SupervisorAgentOrder) => void;
 }
 
@@ -32,11 +33,12 @@ export function SupervisorOrdersTable({
   onToggleSelectAllDrafts,
   onEditOne,
   onExportOne,
+  onPostponeOne,
   onCancelOne,
 }: SupervisorOrdersTableProps) {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const previewOrder = previewId ? orders.find((x) => x.id === previewId) ?? null : null;
-  const drafts = orders.filter((o) => o.status === "DRAFT");
+  const drafts = orders.filter((o) => o.status === "DRAFT" && !o.isPostponed);
   const allDraftsSelected = drafts.length > 0 && drafts.every((o) => selectedIds.has(o.id));
 
   return (
@@ -67,8 +69,10 @@ export function SupervisorOrdersTable({
           <tbody className="divide-y divide-border/70">
             {orders.map((o) => {
               const isDraft = o.status === "DRAFT";
+              const canExport = isDraft && !o.isPostponed;
               const canCancelOrder = o.status === "EXPORTED" && (o.salesStatus === null || o.salesStatus === "REGISTERED");
-              const isChecked = isDraft && selectedIds.has(o.id);
+              const canPostpone = isDraft || canCancelOrder;
+              const isChecked = canExport && selectedIds.has(o.id);
               const badge = agentOrderBadge(o);
               const displayCustomer = o.customerName || "—";
 
@@ -84,7 +88,7 @@ export function SupervisorOrdersTable({
                     <input
                       type="checkbox"
                       aria-label={`تحديد بوليصة ${o.waybill || o.id}`}
-                      disabled={!isDraft}
+                      disabled={!canExport}
                       checked={isChecked}
                       onChange={() => onToggleSelect(o.id)}
                       className="h-4 w-4 cursor-pointer accent-primary-deep disabled:cursor-not-allowed disabled:opacity-30"
@@ -154,6 +158,11 @@ export function SupervisorOrdersTable({
                           بواسطة: {o.exportedByName}
                         </span>
                       )}
+                      {o.isPostponed && o.postponedTo && (
+                        <span className="max-w-full truncate text-[11px] font-medium text-[#7C3AED]">
+                          حتى: {formatArabicDate(o.postponedTo, "d MMMM yyyy")}
+                        </span>
+                      )}
                     </div>
                   </td>
 
@@ -176,23 +185,33 @@ export function SupervisorOrdersTable({
                         <Eye size={15} />
                       </button>
                       {isDraft && (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            icon={<Pencil size={13} />}
-                            onClick={() => onEditOne(o)}
-                          >
-                            تعديل
-                          </Button>
-                          <Button
-                            size="sm"
-                            icon={<Send size={13} />}
-                            onClick={() => onExportOne(o)}
-                          >
-                            تصدير للإنتاج
-                          </Button>
-                        </>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          icon={<Pencil size={13} />}
+                          onClick={() => onEditOne(o)}
+                        >
+                          تعديل
+                        </Button>
+                      )}
+                      {canExport && (
+                        <Button
+                          size="sm"
+                          icon={<Send size={13} />}
+                          onClick={() => onExportOne(o)}
+                        >
+                          تصدير للإنتاج
+                        </Button>
+                      )}
+                      {canPostpone && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          icon={<CalendarClock size={13} />}
+                          onClick={() => onPostponeOne(o)}
+                        >
+                          {o.isPostponed ? "تعديل التأجيل" : "تأجيل"}
+                        </Button>
                       )}
                       {canCancelOrder && (
                         <Button

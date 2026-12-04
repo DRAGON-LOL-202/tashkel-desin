@@ -89,6 +89,7 @@ export interface SalesOrder {
   cancelled?: boolean;
   cancelledAt?: string | null;
   cancelReason?: string | null;
+  postponedTo?: string | null;
   /** نقص الرصيد قبل التنفيذ */
   shortages: SalesShortage[];
   /** مكونات مؤرشفة في المخزون (تمنع التنفيذ) */

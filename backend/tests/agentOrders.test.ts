@@ -468,13 +468,14 @@ describe("تعديل محتويات البوكس داخل أوردر الفتا�
     expect(p.status).toBe(200);
     const b = p.body.products.find((x: { id: string }) => x.id === box.id);
     expect(b.fixedPrice).toBeNull();
-    expect(b.components[0]).toEqual({ itemId: watch.id, itemName: "ساعة", unit: "قطعة", quantity: 1, addPrice: 0, removePrice: 0 });
+    expect(b.components[0]).toMatchObject({ itemId: watch.id, itemName: "ساعة", unit: "قطعة", quantity: 1, addPrice: 0, removePrice: 0 });
+    expect(typeof b.components[0].availableQty).toBe("number");
     const it = await api(ag1).get("/api/agent/items");
     expect(it.status).toBe(200);
     expect(it.body.items.some((x: { id: string }) => x.id === retired.id)).toBe(false); // المؤرشف لا يظهر
-    expect(Object.keys(it.body.items[0]).sort()).toEqual(["addPrice", "id", "name", "removePrice", "unit"]);
-    expect(JSON.stringify(p.body)).not.toMatch(/unitPrice|sellPrice|costPerUnit|sellPerUnit|unitCost|unitSell|available/);
-    expect(JSON.stringify(it.body)).not.toMatch(/unitPrice|sellPrice|costPerUnit|sellPerUnit|unitCost|unitSell|available/);
+    expect(Object.keys(it.body.items[0]).sort()).toEqual(["addPrice", "availableQty", "id", "name", "removePrice", "unit"]);
+    expect(JSON.stringify(p.body)).not.toMatch(/unitPrice|sellPrice|costPerUnit|sellPerUnit|unitCost|unitSell/);
+    expect(JSON.stringify(it.body)).not.toMatch(/unitPrice|sellPrice|costPerUnit|sellPerUnit|unitCost|unitSell/);
     for (const t of [acct, sup, edit]) {
       expect((await api(t).get("/api/agent/items")).status).toBe(403);
     }
@@ -664,8 +665,8 @@ describe("سعر كل بوكس من الفتاة + مصاريف الشحن + ا�
     expect(agentProds.status).toBe(200);
     const ap = agentProds.body.products.find((p: { id: string }) => p.id === fixedBox.id);
     expect(ap.fixedPrice).toBe(500);
-    expect(ap.components.find((c: { itemId: string }) => c.itemId === iPerfume.id)).toMatchObject({ addPrice: 80, removePrice: 50 });
-    expect(JSON.stringify(agentProds.body)).not.toMatch(/unitPrice|sellPrice|costPerUnit|sellPerUnit|unitCost|unitSell|available/);
+    expect(ap.components.find((c: { itemId: string }) => c.itemId === iPerfume.id)).toMatchObject({ addPrice: 80, removePrice: 50, availableQty: 100 });
+    expect(JSON.stringify(agentProds.body)).not.toMatch(/unitPrice|sellPrice|costPerUnit|sellPerUnit|unitCost|unitSell/);
 
     // 2. الفتاة تختار البوكس بلا إرسال boxPrice → يُحسب تلقائياً 500
     const D3 = "2026-11-24";
@@ -1274,7 +1275,7 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     const supItems = await api(agSup).get("/api/agent-supervisor/items");
     expect(supItems.status).toBe(200);
     for (const itItem of supItems.body.items as Record<string, unknown>[]) {
-      expect(Object.keys(itItem).sort()).toEqual(["addPrice", "id", "name", "removePrice", "unit"]);
+      expect(Object.keys(itItem).sort()).toEqual(["addPrice", "availableQty", "id", "name", "removePrice", "unit"]);
     }
 
     const draft = await mk(ag1, 180, { date: D_SUP, customerName: "قبل التعديل", salesPageId: activePageId, shippingPrice: 40, deposit: 20 });
@@ -1472,5 +1473,112 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
       expect((await api(tok).get("/api/sales-agents/pages")).status, `${label} GET pages`).toBe(403);
       expect((await api(tok).post("/api/sales-agents/pages").send({ name: "ممنوع" })).status, `${label} POST pages`).toBe(403);
     }
+  });
+
+  it("كميات المخزون المتاحة تظهر للفتاة (بما فيها 0/منتهي مع السماح بالاختيار)، وتصفية الشهر والعدّادات", async () => {
+    const pagesRes = await api(ag1).get("/api/agent/pages");
+    const activePageId = pagesRes.body.pages[0].id as string;
+    const accCatRes = await api(admin).post("/api/inventory/categories").send({ name: "إكسسوار كميات", groupId: GROUP_ACCESSORIES });
+    const accCatId = accCatRes.body.category.id as string;
+    const inStockItem = (await api(admin).post("/api/inventory").send({ unit: "قطعة", categoryId: accCatId, name: "اسورة متوفرة", initialQuantity: 12, unitPrice: 10, sellPrice: 25 })).body.item;
+    const zeroItem = (await api(admin).post("/api/inventory").send({ unit: "قطعة", categoryId: accCatId, name: "اسورة منتهية", initialQuantity: 0, unitPrice: 10, sellPrice: 25 })).body.item;
+
+    const itemsRes = await api(ag1).get("/api/agent/items");
+    expect(itemsRes.status).toBe(200);
+    const foundIn = (itemsRes.body.items as { id: string; availableQty: number }[]).find((x) => x.id === inStockItem.id);
+    const foundZero = (itemsRes.body.items as { id: string; availableQty: number }[]).find((x) => x.id === zeroItem.id);
+    expect(foundIn?.availableQty).toBe(12);
+    expect(foundZero?.availableQty).toBe(0);
+
+    // الفتاة مسموح لها بإضافة صنف منتهي (الرصيد 0) في المسودة للحجز المسبق أو التأجيل
+    const preOrderRes = await api(ag1).post("/api/agent/orders").send({
+      date: "2028-03-10",
+      customerName: "عميلة حجز مسبق",
+      salesPageId: activePageId,
+      lines: [{ productId: box.id, quantity: 1, components: [{ itemId: watch.id, quantity: 1 }, { itemId: zeroItem.id, quantity: 1 }] }],
+    });
+    expect(preOrderRes.status).toBe(201);
+
+    await mk(ag1, 180, { date: "2028-04-05", customerName: "عميلة شهر ابريل", salesPageId: activePageId });
+
+    // التصفية بالشهر تُرجع أوردرات الشهر المحدد والعدّادات والشهور المتاحة فقط
+    const marRes = await api(ag1).get("/api/agent/orders?month=2028-03");
+    expect(marRes.status).toBe(200);
+    expect(marRes.body.months).toContain("2028-03");
+    expect(marRes.body.months).toContain("2028-04");
+    expect((marRes.body.orders as { customerName: string }[]).map((o) => o.customerName)).toEqual(["عميلة حجز مسبق"]);
+    expect(marRes.body.counts).toMatchObject({ all: 1, draft: 1, postponed: 0 });
+  });
+
+  it("التأجيل قبل التنفيذ (للمسودة والمصدَّر)، المنع من التصدير/التنفيذ حتى حلول التاريخ أو الإلغاء، والعودة التلقائية", async () => {
+    const pagesRes = await api(ag1).get("/api/agent/pages");
+    const activePageId = pagesRes.body.pages[0].id as string;
+    const fmtCairo = (offsetDays: number) =>
+      new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" }).format(
+        new Date(Date.now() + offsetDays * 86_400_000)
+      );
+    const todayIso = fmtCairo(0);
+    const futureIso = fmtCairo(5);
+    const laterIso = fmtCairo(10);
+    const pastIso = fmtCairo(-1);
+
+    const oDraft = await mk(ag1, 180, { date: todayIso, customerName: "مسودة مؤجلة", salesPageId: activePageId });
+    const oExported = await mk(ag1, 180, { date: todayIso, customerName: "مصدرة مؤجلة", salesPageId: activePageId });
+    expect((await exportIds(agSup, [oExported.id])).status).toBe(200);
+    const soExpId = await salesOrderOf(oExported.id);
+
+    // تاريخ اليوم أو سابق مرفوض 400
+    expect((await api(ag1).post(`/api/agent/orders/${oDraft.id}/postpone`).send({ postponedTo: todayIso })).status).toBe(400);
+    expect((await api(ag1).post(`/api/agent/orders/${oDraft.id}/postpone`).send({ postponedTo: pastIso })).status).toBe(400);
+
+    // 1. تأجيل المسودة بواسطة الفتاة ← تنتقل لتبويب «التأجيل»، وتُحجب عن التصدير (409)
+    const pDraft = await api(ag1).post(`/api/agent/orders/${oDraft.id}/postpone`).send({ postponedTo: futureIso });
+    expect(pDraft.status).toBe(200);
+    expect(pDraft.body.order).toMatchObject({ isPostponed: true, postponedTo: futureIso });
+
+    const agPostponedList = await api(ag1).get("/api/agent/orders?bucket=postponed");
+    expect((agPostponedList.body.orders as { id: string }[]).some((x) => x.id === oDraft.id)).toBe(true);
+    const agDraftList = await api(ag1).get("/api/agent/orders?bucket=draft");
+    expect((agDraftList.body.orders as { id: string }[]).some((x) => x.id === oDraft.id)).toBe(false);
+
+    const supPostponedList = await api(agSup).get("/api/agent-supervisor/orders?status=POSTPONED");
+    expect((supPostponedList.body.orders as { id: string }[]).some((x) => x.id === oDraft.id)).toBe(true);
+    const supDraftList = await api(agSup).get("/api/agent-supervisor/orders?status=DRAFT");
+    expect((supDraftList.body.orders as { id: string }[]).some((x) => x.id === oDraft.id)).toBe(false);
+
+    // التصدير مرفوض أثناء التأجيل (ERROR من معامل التصدير)
+    const expBlocked = await api(agSup).post("/api/agent-supervisor/orders/export").send({ ids: [oDraft.id], confirm: true });
+    expect(expBlocked.status).toBe(200);
+    expect(expBlocked.body.results[0].result).toBe("ERROR");
+
+    // المشرفة تعدّل التأجيل ثم تلغيه ← يعود الأوردر لمسار المسودات ويتصدّر طبيعياً
+    expect((await api(agSup).post(`/api/agent-supervisor/orders/${oDraft.id}/postpone`).send({ postponedTo: laterIso })).status).toBe(200);
+    const clearBySup = await api(agSup).post(`/api/agent-supervisor/orders/${oDraft.id}/postpone`).send({ postponedTo: null });
+    expect(clearBySup.status).toBe(200);
+    expect(clearBySup.body.order).toMatchObject({ isPostponed: false, postponedTo: null });
+    const expAfterClear = await api(agSup).post("/api/agent-supervisor/orders/export").send({ ids: [oDraft.id], confirm: true });
+    expect(expAfterClear.body.results[0].result).toBe("EXPORTED");
+
+    // 2. العودة التلقائية عند حلول تاريخ التأجيل (postponedTo <= today)
+    const oAuto = await mk(ag1, 180, { date: todayIso, customerName: "عودة تلقائية", salesPageId: activePageId });
+    await prisma().agentOrder.update({ where: { id: oAuto.id }, data: { postponedTo: todayIso, postponedAt: new Date() } });
+    const autoDrafts = await api(agSup).get("/api/agent-supervisor/orders?status=DRAFT");
+    const autoRow = (autoDrafts.body.orders as { id: string; isPostponed: boolean; postponedTo: string | null }[]).find((x) => x.id === oAuto.id);
+    expect(autoRow).toMatchObject({ isPostponed: false, postponedTo: null });
+    const autoExport = await api(agSup).post("/api/agent-supervisor/orders/export").send({ ids: [oAuto.id], confirm: true });
+    expect(autoExport.body.results[0].result).toBe("EXPORTED");
+
+    // 3. تأجيل أوردر مصدَّر قبل التنفيذ ← يتزامن مع SalesOrder ويمنع التنفيذ (409)، ثم يُسمح عند إلغاء التأجيل، ويُمنع بعد التنفيذ (409)
+    const pExp = await api(ag1).post(`/api/agent/orders/${oExported.id}/postpone`).send({ postponedTo: futureIso });
+    expect(pExp.status).toBe(200);
+    expect(pExp.body.order).toMatchObject({ isPostponed: true, postponedTo: futureIso });
+    expect((await prisma().salesOrder.findUniqueOrThrow({ where: { id: soExpId } })).postponedTo).toBe(futureIso);
+
+    const execBlocked = await execute(soExpId);
+    expect(execBlocked.status).toBe(409);
+
+    expect((await api(ag1).post(`/api/agent/orders/${oExported.id}/postpone`).send({ postponedTo: null })).status).toBe(200);
+    expect((await execute(soExpId)).status).toBe(200);
+    expect((await api(ag1).post(`/api/agent/orders/${oExported.id}/postpone`).send({ postponedTo: futureIso })).status).toBe(409);
   });
 });
