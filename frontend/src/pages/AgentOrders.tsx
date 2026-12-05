@@ -154,7 +154,7 @@ export default function AgentOrdersPage() {
       headerSlot={(openMobileNav) => (
         <Header
           title="أوردراتي"
-          description={profile.data ? `الرقم التالي: ${profile.data.prefix * 100 + profile.data.nextSeq}` : "أدخل أوردراتك وصدّرها للإنتاج وتابع حالتها"}
+          description={profile.data ? `الرقم التالي: ${profile.data.prefix * 1000 + profile.data.nextSeq}` : "أدخل أوردراتك وصدّرها للإنتاج وتابع حالتها"}
           onOpenMobileNav={openMobileNav}
           action={
             <Button icon={<Plus size={16} />} onClick={() => setEditing("new")} disabled={!profile.data}>
@@ -469,7 +469,7 @@ export default function AgentOrdersPage() {
           items={items.data}
           pages={pages.data}
           editing={editing === "new" ? undefined : editing}
-          nextWaybill={profile.data ? profile.data.prefix * 100 + profile.data.nextSeq : null}
+          nextWaybill={profile.data ? profile.data.prefix * 1000 + profile.data.nextSeq : null}
           onClose={() => setEditing(null)}
           onSubmit={save}
         />

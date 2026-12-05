@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check } from "lucide-react";
+import { Check, ChevronDown, Hash } from "lucide-react";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
@@ -59,27 +59,55 @@ function PrefixRow({ agent, onSaved }: { agent: AgentAdminRow; onSaved: () => Pr
   );
 }
 
-// إدارة Prefix الفتيات (الإدارة ومشرف الفتيات). رقم البوليصة = Prefix × 100 + التسلسل.
+// إدارة Prefix الفتيات (الإدارة ومشرف الفتيات). رقم البوليصة = Prefix × 1000 + التسلسل (6 أرقام).
 export function PrefixManager({ onChanged }: { onChanged?: () => void } = {}) {
   const agents = useResource<AgentAdminRow[]>(agentAdminService.list, NONE, PREFIX_CHANNELS);
+  const [collapsed, setCollapsed] = useState(true);
   const reload = async () => {
     await agents.reload();
     onChanged?.();
   };
   return (
-    <Card className="mb-6 overflow-hidden">
-      <div className="border-b border-border px-3 py-2.5">
-        <h2 className="text-sm font-semibold text-text">Prefix الفتيات وترقيم البوليصات</h2>
-        <p className="text-xs text-muted">رقم البوليصة = Prefix × 100 + الرقم التسلسلي (مثال: Prefix 500 ورقم البدء 1 ← 50001). رقم البدء يُضبط قبل أول أوردر فقط. أنشئ حساب الفتاة من «إدارة المستخدمين» بدور «فتاة مبيعات» ثم حدد Prefix هنا.</p>
-      </div>
-      {agents.loading ? (
-        <LoadingState />
-      ) : agents.error ? (
-        <ErrorState message={agents.error} onRetry={() => void agents.retry()} />
-      ) : agents.data.length === 0 ? (
-        <p className="px-3 py-5 text-center text-sm text-muted">لا توجد حسابات فتيات بعد.</p>
-      ) : (
-        agents.data.map((a) => <PrefixRow key={`${a.id}:${a.prefix}:${a.nextSeq}`} agent={a} onSaved={reload} />)
+    <Card className="mb-4 overflow-hidden">
+      <button
+        type="button"
+        aria-expanded={!collapsed}
+        onClick={() => setCollapsed((v) => !v)}
+        className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-start transition-colors hover:bg-background/40"
+      >
+        <div className="min-w-0">
+          <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-text">
+            <Hash size={15} className="shrink-0 text-primary-deep" />
+            <span>Prefix الفتيات وترقيم البوليصات</span>
+            <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-bold tabular-nums text-primary-deep">
+              {agents.data.length}
+            </span>
+          </h2>
+          <p className="mt-0.5 text-xs text-muted">
+            اضغط لعرض أو تعديل Prefix الفتيات وترقيم البوليصات.
+          </p>
+        </div>
+        <ChevronDown
+          size={17}
+          className={`shrink-0 text-muted transition-transform duration-150 ${collapsed ? "" : "rotate-180"}`}
+        />
+      </button>
+
+      {!collapsed && (
+        <div className="border-t border-border">
+          <p className="border-b border-border bg-background/40 px-3 py-2 text-xs text-muted">
+            رقم البوليصة = Prefix × 1000 + الرقم التسلسلي (6 أرقام — مثال: Prefix 300 ورقم البدء 337 ← 300337، أو Prefix 500 ورقم البدء 1 ← 500001). رقم البدء يُضبط قبل أول أوردر فقط. أنشئ حساب الفتاة من «إدارة المستخدمين» بدور «فتاة مبيعات» ثم حدد Prefix هنا.
+          </p>
+          {agents.loading ? (
+            <LoadingState />
+          ) : agents.error ? (
+            <ErrorState message={agents.error} onRetry={() => void agents.retry()} />
+          ) : agents.data.length === 0 ? (
+            <p className="px-3 py-5 text-center text-sm text-muted">لا توجد حسابات فتيات بعد.</p>
+          ) : (
+            agents.data.map((a) => <PrefixRow key={`${a.id}:${a.prefix}:${a.nextSeq}`} agent={a} onSaved={reload} />)
+          )}
+        </div>
       )}
     </Card>
   );

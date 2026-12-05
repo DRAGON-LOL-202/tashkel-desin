@@ -5,7 +5,7 @@ import { requireAuth, requireRole, requireStaff } from "../middleware/auth.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { workDateOf } from "../utils/attendance.js";
 import { badRequest, conflict, forbidden, notFound } from "../utils/httpError.js";
-import { BUCKETS, calcAdjustedBoxPriceCents, centsToDecimalString, fromCents, matchesBucket, summarize, toCents, waybillNumber, waybillUpperBound, type AccountingRow, type Bucket } from "../utils/agentMath.js";
+import { BUCKETS, WAYBILL_PREFIX_MULTIPLIER, calcAdjustedBoxPriceCents, centsToDecimalString, fromCents, matchesBucket, summarize, toCents, waybillNumber, waybillUpperBound, type AccountingRow, type Bucket } from "../utils/agentMath.js";
 import { itemSelect, orderSellCents } from "../utils/salesSerialize.js";
 import { num2, num3 } from "../utils/inventorySerialize.js";
 import { cancelFlagSchema, cancelOrderSchema, createAgentOrderSchema, createSalesPageSchema, editFlagSchema, exportOrdersSchema, postponeOrderSchema, returnFlagSchema, sendToAccountantSchema, setPrefixSchema, updateAgentOrderSchema, updateSalesPageSchema } from "../validators/agent.js";
@@ -1036,7 +1036,7 @@ salesAgentsAdminRouter.put(
         const same = await tx.salesAgentProfile.findFirst({ where: { prefix, NOT: { userId } }, select: { userId: true } });
         if (same) throw conflict("هذا الـ Prefix مستخدم لفتاة أخرى");
         const lower = await tx.salesAgentProfile.findFirst({ where: { prefix: { lt: prefix }, NOT: { userId } }, orderBy: { prefix: "desc" } });
-        if (lower && waybillNumber(lower.prefix, lower.nextSeq - 1) >= prefix * 100) {
+        if (lower && waybillNumber(lower.prefix, lower.nextSeq - 1) >= prefix * WAYBILL_PREFIX_MULTIPLIER) {
           throw conflict(`النطاق يتعارض مع الفتاة ذات Prefix ${lower.prefix} (وصلت لرقم ${waybillNumber(lower.prefix, lower.nextSeq - 1)})`);
         }
       }

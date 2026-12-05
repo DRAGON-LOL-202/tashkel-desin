@@ -84,7 +84,7 @@ async function assertWaybillFree(waybill: string, exceptId?: string, db: Pick<Tx
     const n = BigInt(waybill);
     const profiles = await db.salesAgentProfile.findMany({ select: { prefix: true, nextSeq: true } });
     for (const p of profiles) {
-      const base = BigInt(p.prefix) * 100n;
+      const base = BigInt(p.prefix) * 1000n;
       if (n > base && n < base + BigInt(p.nextSeq)) throw conflict(`رقم البوليصة «${waybill}» محجوز لحساب إحدى الفتيات`);
     }
   }

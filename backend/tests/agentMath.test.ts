@@ -4,12 +4,13 @@ import { calcAdjustedBoxPriceCents, commissionCents, generalAccounts, summarize,
 const row = (o: Partial<AccountingRow>): AccountingRow => ({ agentStatus: "EXPORTED", salesStatus: "DELIVERED", returnFlagged: false, sellCents: 10000, shippingCents: 0, ...o });
 
 describe("agentMath", () => {
-  it("رقم البوليصة = Prefix × 100 + التسلسل", () => {
-    expect(waybillNumber(500, 1)).toBe(50001);
-    expect(waybillNumber(500, 71)).toBe(50071);
-    expect(waybillNumber(500, 100)).toBe(50100);
-    expect(waybillNumber(600, 1)).toBe(60001);
-    expect(waybillUpperBound(500, 600)).toBe(59999);
+  it("رقم البوليصة = Prefix × 1000 + التسلسل (6 أرقام)", () => {
+    expect(waybillNumber(300, 337)).toBe(300337);
+    expect(waybillNumber(500, 1)).toBe(500001);
+    expect(waybillNumber(500, 71)).toBe(500071);
+    expect(waybillNumber(500, 100)).toBe(500100);
+    expect(waybillNumber(600, 1)).toBe(600001);
+    expect(waybillUpperBound(500, 600)).toBe(599999);
     expect(waybillUpperBound(500, null)).toBe(Number.MAX_SAFE_INTEGER);
   });
   it("مثال المواصفات: 100 أوردر مسلَّم بإجمالي 30,000 ← 700 + 900 = 1,600", () => {

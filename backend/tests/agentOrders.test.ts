@@ -72,10 +72,10 @@ describe("الترقيم وحسابات الفتيات", () => {
     const a1 = await mk(ag1);
     const a2 = await mk(ag1);
     const b1 = await mk(ag2);
-    expect([a1.waybill, a2.waybill, b1.waybill]).toEqual(["50001", "50002", "60001"]);
+    expect([a1.waybill, a2.waybill, b1.waybill]).toEqual(["500001", "500002", "600001"]);
     expect((await api(ag1).delete(`/api/agent/orders/${a2.id}`)).status).toBe(200);
     const a3 = await mk(ag1);
-    expect(a3.waybill).toBe("50003");
+    expect(a3.waybill).toBe("500003");
   });
 
   it("إنشاء متزامن لا يكرر الأرقام", async () => {
@@ -86,7 +86,7 @@ describe("الترقيم وحسابات الفتيات", () => {
 
   it("تجاوز نطاق الفتاة (قبل Prefix التالي) مرفوض ولا يلمس فتاة أخرى", async () => {
     await api(admin).put(`/api/sales-agents/${(await makeUser("agent_three", "SALES_AGENT")).id}/prefix`).send({ prefix: 501 });
-    await prisma().salesAgentProfile.update({ where: { userId: ag1Id }, data: { nextSeq: 100 } });
+    await prisma().salesAgentProfile.update({ where: { userId: ag1Id }, data: { nextSeq: 1000 } });
     const r = await api(ag1).post("/api/agent/orders").send({ date: D, customerName: "x", lines: [{ productId: box.id, quantity: 1 }] });
     expect(r.status).toBe(409);
     await prisma().salesAgentProfile.update({ where: { userId: ag1Id }, data: { nextSeq: 10 } });

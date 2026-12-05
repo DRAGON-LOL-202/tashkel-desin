@@ -1,11 +1,14 @@
 // منطق نظام الفتيات النقي (بلا قاعدة بيانات): الترقيم والحسابات. كل المبالغ بالقروش (أعداد صحيحة) لتفادي أخطاء الكسور العشرية.
 
-/** رقم البوليصة = Prefix × 100 + الرقم التسلسلي (مثال: 500/1 → 50001، 500/100 → 50100) */
-export const waybillNumber = (prefix: number, seq: number) => prefix * 100 + seq;
+/** معامل نطاق الترقيم (6 أرقام للبوليصة عند Prefix من 3 أرقام: Prefix × 1000 + التسلسل) */
+export const WAYBILL_PREFIX_MULTIPLIER = 1000;
 
-/** أعلى رقم مسموح للفتاة قبل أن تدخل نطاق فتاة أخرى: (أقرب Prefix أكبر) × 100 − 1 */
+/** رقم البوليصة = Prefix × 1000 + الرقم التسلسلي (مثال: 300/337 → 300337، 500/1 → 500001) */
+export const waybillNumber = (prefix: number, seq: number) => prefix * WAYBILL_PREFIX_MULTIPLIER + seq;
+
+/** أعلى رقم مسموح للفتاة قبل أن تدخل نطاق فتاة أخرى: (أقرب Prefix أكبر) × 1000 − 1 */
 export const waybillUpperBound = (prefix: number, higherPrefix: number | null) =>
-  higherPrefix === null ? Number.MAX_SAFE_INTEGER : higherPrefix * 100 - 1;
+  higherPrefix === null ? Number.MAX_SAFE_INTEGER : higherPrefix * WAYBILL_PREFIX_MULTIPLIER - 1;
 
 export const toCents = (n: number | string | { toString(): string } | null | undefined) =>
   n === null || n === undefined ? 0 : Math.round(Number(n.toString()) * 100);

@@ -68,7 +68,7 @@ export function UserModal({ open, onClose, editing, actor, onSubmit }: UserModal
   const [categoryNames, setCategoryNames] = useState<Record<string, string[]>>({});
   const [errors, setErrors] = useState<Errors>({});
   const [submitting, setSubmitting] = useState(false);
-  // فتاة مبيعات: Prefix تسلسل البوليصات (رقم البوليصة = Prefix × 100 + التسلسل). يُحفظ عبر مسار الإدارة المخصص.
+  // فتاة مبيعات: Prefix تسلسل البوليصات (رقم البوليصة = Prefix × 1000 + التسلسل). يُحفظ عبر مسار الإدارة المخصص.
   const [agentRow, setAgentRow] = useState<AgentAdminRow | null>(null);
   const [prefixText, setPrefixText] = useState("");
   const [prefixLoading, setPrefixLoading] = useState(false);
@@ -276,8 +276,8 @@ export function UserModal({ open, onClose, editing, actor, onSubmit }: UserModal
               {prefixLocked
                 ? `مثبّت بعد إنشاء أوردرات بهذا الحساب. الرقم التالي ${agentRow?.nextWaybill ?? ""}`
                 : prefixText.trim() === ""
-                  ? "رقم البوليصة = Prefix × 100 + التسلسل (مثال: 500 ← 50001). بدون Prefix لا تستطيع الفتاة إضافة أوردرات."
-                  : `أول بوليصة لها: ${Number(prefixText) * 100 + 1}. رقم البوليصة = Prefix × 100 + التسلسل.`}
+                  ? "رقم البوليصة = Prefix × 1000 + التسلسل (6 أرقام — مثال: 300 ← 300001). بدون Prefix لا تستطيع الفتاة إضافة أوردرات."
+                  : `أول بوليصة لها: ${Number(prefixText) * 1000 + 1}. رقم البوليصة = Prefix × 1000 + التسلسل.`}
             </p>
             </FieldWrap>
           </div>

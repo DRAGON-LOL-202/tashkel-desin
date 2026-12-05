@@ -387,10 +387,10 @@ describe("متابعة أوردرات المبيعات: كل أوردر «تم �
     expect((await put({ prefix: 820, startSeq: 120 })).status).toBe(200); // قابل للتصحيح قبل أي أوردر
     expect((await put({ prefix: 820, startSeq: 0 })).status).toBe(400);
     const list = (await api(admin).get("/api/sales-agents")).body.agents.find((a: { id: string }) => a.id === u.id);
-    expect(list).toMatchObject({ nextSeq: 120, nextWaybill: 82120, hasOrders: false });
+    expect(list).toMatchObject({ nextSeq: 120, nextWaybill: 820120, hasOrders: false });
     const t = await login("agent_start_seq");
     const o = await mk(t);
-    expect(o.waybill).toBe("82120");
+    expect(o.waybill).toBe("820120");
     expect((await put({ prefix: 820, startSeq: 200 })).status).toBe(409); // بعد أول أوردر
     expect((await put({ prefix: 830 })).status).toBe(409);
   });
