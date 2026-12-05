@@ -784,9 +784,11 @@ async function exportAgentOrder(actorId: string, orderId: string, restrictToAgen
     if (dup) throw conflict(`رقم البوليصة ${order.waybill} مستخدم في أوردر آخر`);
     const exitCents = storedLinesExitCents(order.lines);
     const customer = [order.customerName, order.customerPhone, order.customerAddress].filter(Boolean).join(" — ");
+    // عند التصدير يظهر الأوردر في الإنتاج (والحسابات لاحقاً) بتاريخ يوم التصدير نفسه، مع احتفاظ أوردر الفتاة بتاريخ تسجيله الأصلي
+    const exportDate = todayLocal();
     const salesOrder = await tx.salesOrder.create({
       data: {
-        date: order.date,
+        date: exportDate,
         waybill: order.waybill,
         closerName: order.agent.name,
         notes: [customer ? `العميل: ${customer}` : "", order.notes].filter(Boolean).join("\n"),

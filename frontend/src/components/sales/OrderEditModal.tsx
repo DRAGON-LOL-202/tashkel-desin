@@ -1,7 +1,9 @@
-import { Minus, Plus, Trash2 } from "lucide-react";
-import type { InventoryItem, SalesOrder, SalesProduct } from "../../types";
+import { useState } from "react";
+import { Minus, Plus, Save, Trash2 } from "lucide-react";
+import type { InventoryItem, SalesOrder, SalesOrderPatch, SalesProduct } from "../../types";
 import { fmtMoney } from "../inventory/format";
 import { Button } from "../ui/Button";
+import { FieldWrap, Input, Textarea } from "../ui/Field";
 import { Modal } from "../ui/Modal";
 import { OrderComponentsEditor } from "./OrderComponentsEditor";
 
@@ -15,6 +17,7 @@ interface OrderEditModalProps {
   busy: boolean;
   hideMoney?: boolean;
   act: (fn: () => Promise<unknown>) => Promise<void>;
+  onPatch: (order: SalesOrder, patch: SalesOrderPatch) => Promise<boolean>;
   onAddLine: (order: SalesOrder, productId: string) => Promise<void>;
   onSetLineQty: (order: SalesOrder, lineId: string, quantity: number) => Promise<void>;
   onRemoveLine: (order: SalesOrder, lineId: string) => Promise<void>;
@@ -23,14 +26,141 @@ interface OrderEditModalProps {
   onRemoveComponent: (order: SalesOrder, lineId: string, componentId: string) => Promise<void>;
 }
 
-// قائمة تعديل الأوردر (قبل التنفيذ): عدد كل منتج، مكوناته (كمية/حذف/إضافة)، وإضافة منتج، لهذا الأوردر فقط.
-export function OrderEditModal({ open, onClose, order, products, items, busy, hideMoney, act, onAddLine, onSetLineQty, onRemoveLine, onAddComponent, onSetComponentQty, onRemoveComponent }: OrderEditModalProps) {
+// نافذة تعديل الأوردر للإنتاج: تشمل بيانات البوليصة والتعليق مباشرة + عدد كل منتج ومكوّناته، وتتزامن فوراً مع البوليصة.
+export function OrderEditModal({
+  open,
+  onClose,
+  order,
+  products,
+  items,
+  busy,
+  hideMoney,
+  act,
+  onPatch,
+  onAddLine,
+  onSetLineQty,
+  onRemoveLine,
+  onAddComponent,
+  onSetComponentQty,
+  onRemoveComponent,
+}: OrderEditModalProps) {
   const activeProducts = products.filter((p) => p.isActive && p.components.length > 0);
   const shortItems = new Set(order.shortages.map((s) => s.itemId));
 
+  const [customerName, setCustomerName] = useState(order.customerName ?? "");
+  const [customerPhone, setCustomerPhone] = useState(order.customerPhone ?? "");
+  const [customerAddress, setCustomerAddress] = useState(order.customerAddress ?? "");
+  const [comment, setComment] = useState((order.fromAgent ? order.customerNotes : order.notes) ?? "");
+  const [savingMeta, setSavingMeta] = useState(false);
+
+  const origName = order.customerName ?? "";
+  const origPhone = order.customerPhone ?? "";
+  const origAddress = order.customerAddress ?? "";
+  const origComment = (order.fromAgent ? order.customerNotes : order.notes) ?? "";
+
+  const isDirty = order.fromAgent
+    ? customerName.trim() !== origName ||
+      customerPhone.trim() !== origPhone ||
+      customerAddress.trim() !== origAddress ||
+      comment.trim() !== origComment
+    : comment.trim() !== origComment;
+
+  const saveWaybillMeta = async (): Promise<boolean> => {
+    if (!isDirty) return true;
+    const patch: SalesOrderPatch = order.fromAgent
+      ? {
+          ...(customerName.trim() ? { customerName: customerName.trim() } : {}),
+          customerPhone: customerPhone.trim(),
+          customerAddress: customerAddress.trim(),
+          customerNotes: comment.trim(),
+        }
+      : { notes: comment.trim() };
+    setSavingMeta(true);
+    try {
+      let ok = false;
+      await act(async () => {
+        ok = await onPatch(order, patch);
+      });
+      return ok;
+    } finally {
+      setSavingMeta(false);
+    }
+  };
+
+  const handleDone = async () => {
+    if (isDirty) {
+      const ok = await saveWaybillMeta();
+      if (!ok) return;
+    }
+    onClose();
+  };
+
   return (
-    <Modal open={open} onClose={onClose} title="تعديل الأوردر" description="التعديل يخص هذا الأوردر فقط ولا يغيّر المنتج الثابت" size="lg">
+    <Modal open={open} onClose={onClose} title="تعديل الأوردر والبوليصة" description="التعديل يخص هذا الأوردر فقط ويتزامن مباشرة مع البوليصة" size="lg">
       <div className="flex max-h-[65vh] flex-col gap-3 overflow-y-auto pe-1">
+        {/* بيانات البوليصة والتعليق */}
+        <section className="rounded-control border border-primary-deep/30 bg-background/40 p-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold text-primary-deep">بيانات البوليصة والتعليق</h3>
+            {isDirty && (
+              <Button
+                type="button"
+                size="sm"
+                icon={<Save size={13} />}
+                disabled={busy || savingMeta || (order.fromAgent && !customerName.trim())}
+                onClick={() => void saveWaybillMeta()}
+              >
+                {savingMeta ? "جارٍ الحفظ..." : "حفظ بيانات البوليصة"}
+              </Button>
+            )}
+          </div>
+          {order.fromAgent && (
+            <div className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <FieldWrap label="اسم العميل" htmlFor={`edit-cname-${order.id}`}>
+                <Input
+                  id={`edit-cname-${order.id}`}
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  maxLength={120}
+                  disabled={busy || savingMeta}
+                />
+              </FieldWrap>
+              <FieldWrap label="التليفون" htmlFor={`edit-cphone-${order.id}`}>
+                <Input
+                  id={`edit-cphone-${order.id}`}
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  maxLength={60}
+                  dir="ltr"
+                  disabled={busy || savingMeta}
+                />
+              </FieldWrap>
+              <div className="sm:col-span-2">
+                <FieldWrap label="العنوان" htmlFor={`edit-caddr-${order.id}`}>
+                  <Input
+                    id={`edit-caddr-${order.id}`}
+                    value={customerAddress}
+                    onChange={(e) => setCustomerAddress(e.target.value)}
+                    maxLength={300}
+                    disabled={busy || savingMeta}
+                  />
+                </FieldWrap>
+              </div>
+            </div>
+          )}
+          <FieldWrap label="التعليق / الملاحظات في البوليصة" htmlFor={`edit-cnote-${order.id}`}>
+            <Textarea
+              id={`edit-cnote-${order.id}`}
+              rows={2}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              maxLength={1000}
+              placeholder="اكتب التعليق أو الملاحظات التي تظهر في البوليصة..."
+              disabled={busy || savingMeta}
+            />
+          </FieldWrap>
+        </section>
+
         {order.lines.map((line) => (
           <section key={line.id} className="rounded-control border border-border/60 p-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -91,8 +221,8 @@ export function OrderEditModal({ open, onClose, order, products, items, busy, hi
         )}
       </div>
       <div className="mt-4 flex justify-end">
-        <Button type="button" onClick={onClose}>
-          تم
+        <Button type="button" disabled={busy || savingMeta} onClick={() => void handleDone()}>
+          {savingMeta ? "جارٍ الحفظ..." : "تم"}
         </Button>
       </div>
     </Modal>

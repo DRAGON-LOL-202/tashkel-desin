@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/db.ts";
+import { workDateOf } from "../src/utils/attendance.ts";
 import { api, GROUP_ACCESSORIES, login, makeUser, resetDb } from "./helpers.ts";
 
 // سلامة الأوردرات (HANDOFF النواقص): مزامنة الإلغاء، قيد البوليصة في قاعدة البيانات، توحيد العدّادات، فلتر المسودات، تجاوز 5000.
@@ -62,8 +63,8 @@ describe("2.1 مزامنة الإلغاء مع أوردر المبيعات ال�
     expect(so.cancelledById).toBe(ag1Id);
     expect(so.waybill).toBe(o.waybill);
 
-    // ظاهر بوضوح في واجهة المبيعات الرئيسية (API الذي تقرأه الصفحة)
-    const list = await api(admin).get(`/api/sales/orders?date=${D}`);
+    // ظاهر بوضوح في واجهة المبيعات الرئيسية بيوم التصدير
+    const list = await api(admin).get(`/api/sales/orders?date=${workDateOf(new Date())}`);
     const row = (list.body.orders as { id: string; cancelled: boolean; cancelReason: string }[]).find((x) => x.id === o.soId);
     expect(row?.cancelled).toBe(true);
     expect(row?.cancelReason).toBe("تغيير رأي العميلة");
@@ -348,10 +349,10 @@ describe("متابعة أوردرات المبيعات: كل أوردر «تم �
     expect(after).toEqual(before);
   });
 
-  it("أوردر الفتاة المؤكَّد يذهب لصفحة المبيعات «مسجل»، ويظهر في المتابعة بعد التنفيذ، وبوليصته مقفلة", async () => {
+  it("أوردر الفتاة المؤكَّد يذهب لصفحة المبيعات «مسجل» بيوم التصدير، ويظهر في المتابعة بعد التنفيذ، وبوليصته مقفلة", async () => {
     const o = await exported(ag2);
-    // في المبيعات الرئيسية بحالة مسجل وبوليصة من تسلسل الفتاة
-    const list = await api(admin).get(`/api/sales/orders?date=${D}`);
+    // في المبيعات الرئيسية بحالة مسجل وبوليصة من تسلسل الفتاة وبتاريخ يوم التصدير
+    const list = await api(admin).get(`/api/sales/orders?date=${workDateOf(new Date())}`);
     const row = (list.body.orders as { id: string; status: string; waybill: string; fromAgent: boolean }[]).find((x) => x.id === o.soId);
     expect(row?.status).toBe("REGISTERED");
     expect(row?.fromAgent).toBe(true);

@@ -249,11 +249,15 @@
 | الفحص | الأمر | النتيجة | التفاصيل المرصودة |
 | --- | --- | --- | --- |
 | فحص أنواع Backend | `cd backend && npm run typecheck` | **PASS** | `tsc -p tsconfig.json --noEmit` — خروج برمز 0 (0 أخطاء) |
-| اختبارات Backend الكاملة | `cd backend && npm test` | **PASS** | **28 ملفاً نجح / 28**، **467 اختباراً نجح / 467** (0 فشل، 0 تخطي) في `108.12s` |
-| بناء Backend | `cd backend && npm run build` | **PASS** | `prisma generate` (1.30s) + `tsc -p tsconfig.json` — خروج برمز 0 |
+| اختبارات Backend الكاملة | `cd backend && npm test` | **PASS** | **28 ملفاً نجح / 28**، **468 اختباراً نجح / 468** (0 فشل، 0 تخطي) في `279.52s` |
+| بناء Backend | `cd backend && npm run build` | **PASS** | `prisma generate` (`1.20s`) + `tsc -p tsconfig.json` — خروج برمز 0 |
 | فحص Frontend Lint | `cd frontend && npm run lint` | **PASS** | `oxlint` — `0 errors`, `20 warnings` على 185 ملفاً |
-| بناء Frontend | `cd frontend && npm run build` | **PASS** | `tsc -b && vite build` — اكتمل في `10.94s` |
+| بناء Frontend | `cd frontend && npm run build` | **PASS** | `tsc -b && vite build` — اكتمل في `2.33s` |
 | اختبار المتصفح الحي (E2E) | — | **NOT RUN** | لم يُشغَّل متصفح فعلي للنقر البصري |
+
+### آخر تحديثات مضافة
+- **تعديل بيانات البوليصة والتعليق مباشرة من الإنتاج**: أتيح في نافذة تعديل الأوردر ([OrderEditModal.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/sales/OrderEditModal.tsx)) وبطاقة الأوردر ([SalesOrderCard.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/sales/SalesOrderCard.tsx)) تعديل بيانات العميل في البوليصة (`customerName`, `customerPhone`, `customerAddress`) والتعليق (`customerNotes` / `notes`) مباشرة عبر `PATCH /api/sales/orders/:id`، مع المزامنة الفورية إلى `AgentOrder`، ومزامنة تعديلات البنود والمكونات وسعر البيع عبر `syncLinkedAgentOrderLines`.
+- **تاريخ التصدير = يوم التصدير الفعلي**: عند التصدير في `exportAgentOrder` ([agent.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/backend/src/routes/agent.ts)) يُنشأ `SalesOrder` بتاريخ `todayLocal()` (يوم التصدير) مع إبقاء `AgentOrder.date` بتاريخ التسجيل الأصلي.
 
 ---
 

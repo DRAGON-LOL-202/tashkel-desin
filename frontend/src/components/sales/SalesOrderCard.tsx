@@ -75,7 +75,7 @@ export function SalesOrderCard({ order, index, showDate, products, closers, onPa
   const meta = SALES_STATUS_META[order.status];
   const [waybill, setWaybill] = useState(order.waybill);
   const [closer, setCloser] = useState(order.closerName);
-  const [notes, setNotes] = useState(order.notes);
+  const [notes, setNotes] = useState((order.fromAgent ? order.customerNotes : order.notes) ?? "");
   const [busy, setBusy] = useState(false);
   const [returning, setReturning] = useState(false); // نافذة المرتجع وتحديد التالف
   const [moving, setMoving] = useState(false); // نافذة نقل الأوردر ليوم آخر
@@ -533,6 +533,7 @@ export function SalesOrderCard({ order, index, showDate, products, closers, onPa
 
       {editing && editable && (
         <OrderEditModal
+          key={order.id}
           open
           onClose={() => setEditing(false)}
           order={order}
@@ -541,6 +542,7 @@ export function SalesOrderCard({ order, index, showDate, products, closers, onPa
           busy={busy}
           hideMoney={hideMoney}
           act={act}
+          onPatch={onPatch}
           onAddLine={onAddLine}
           onSetLineQty={onSetLineQty}
           onRemoveLine={onRemoveLine}
@@ -552,8 +554,10 @@ export function SalesOrderCard({ order, index, showDate, products, closers, onPa
 
       {returning && canChangeStatus && <ReturnOrderModal open order={order} hideMoney={hideMoney} onClose={() => setReturning(false)} onConfirm={(ids) => onReturn(order, ids)} />}
 
-      {!canEditOrder && order.notes && (
-        <p className="rounded-control border border-border/60 bg-background/40 px-3 py-1.5 text-xs text-muted">{order.notes}</p>
+      {!canEditOrder && ((order.fromAgent ? order.customerNotes : order.notes) || "") && (
+        <p className="rounded-control border border-border/60 bg-background/40 px-3 py-1.5 text-xs text-muted">
+          {order.fromAgent ? order.customerNotes : order.notes}
+        </p>
       )}
 
       {more && canEditOrder && (
@@ -561,9 +565,20 @@ export function SalesOrderCard({ order, index, showDate, products, closers, onPa
           <input
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            onBlur={() => saveField("notes", notes, order.notes, setNotes)}
+            onBlur={() => {
+              const curNote = (order.fromAgent ? order.customerNotes : order.notes) ?? "";
+              const next = notes.trim();
+              if (next === curNote) {
+                setNotes(curNote);
+                return;
+              }
+              void act(async () => {
+                const ok = await onPatch(order, order.fromAgent ? { customerNotes: next } : { notes: next });
+                if (!ok) setNotes(curNote);
+              });
+            }}
             onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-            placeholder="ملاحظات (اختياري)"
+            placeholder="التعليق / الملاحظات في البوليصة (اختياري)"
             maxLength={1000}
             aria-label="ملاحظات الأوردر"
             className="pp-input !h-10 min-w-0 flex-1 text-sm"

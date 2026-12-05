@@ -8,7 +8,8 @@ import { badRequest, conflict, forbidden, notFound } from "../utils/httpError.js
 import { isSalesRole, isSalesRouteAllowed } from "../utils/inventoryAccess.js";
 import { num2, num3 } from "../utils/inventorySerialize.js";
 import { handleLowStockTransition, type LowStockTransition } from "../utils/inventoryLowStock.js";
-import { salesOrderInclude, salesProductInclude, serializeSalesOrder, serializeSalesProduct } from "../utils/salesSerialize.js";
+import { orderSellCents, salesOrderInclude, salesProductInclude, serializeSalesOrder, serializeSalesProduct } from "../utils/salesSerialize.js";
+import { centsToDecimalString, toCents } from "../utils/agentMath.js";
 import { lockItems, neededByItem, orderLabel, restoreOrderStock } from "../utils/salesStock.js";
 import {
   addLineSchema,
@@ -465,6 +466,19 @@ salesRouter.patch(
         },
       });
       if (locked.cancelledAt) throw conflict("هذا الأوردر ملغي ولا يمكن تعديله أو تنفيذه");
+      const hasWaybillFields =
+        body.customerName !== undefined ||
+        body.customerPhone !== undefined ||
+        body.customerAddress !== undefined ||
+        body.customerNotes !== undefined;
+      if (hasWaybillFields) {
+        if (role === "SALES_EDITOR" && (locked.stockDeducted || locked.status !== "REGISTERED")) {
+          throw conflict("تعديل بيانات البوليصة بعد التنفيذ متاح لمشرف الإنتاج والإدارة فقط");
+        }
+        if (locked.status !== "REGISTERED" && locked.status !== "EXECUTED") {
+          throw conflict("لا يمكن تعديل بيانات البوليصة بعد شحن الأوردر أو تسليمه أو إرجاعه");
+        }
+      }
       if (body.status !== undefined) {
         const link = await tx.agentOrder.findFirst({ where: { salesOrderId: existing.id }, select: { status: true } });
         if (link?.status === "CANCELLED") throw conflict("هذا الأوردر ملغي ولا يمكن تغيير حالته");
@@ -552,13 +566,41 @@ salesRouter.patch(
         });
       }
 
+      let syncedNotes: string | undefined;
+      if (hasWaybillFields) {
+        const linkedAgent = await tx.agentOrder.findFirst({ where: { salesOrderId: existing.id } });
+        if (linkedAgent) {
+          await tx.$queryRaw`SELECT "id" FROM "AgentOrder" WHERE "id" = ${linkedAgent.id} FOR UPDATE`;
+          const nextCustomerName = body.customerName ?? linkedAgent.customerName;
+          const nextCustomerPhone = body.customerPhone ?? linkedAgent.customerPhone;
+          const nextCustomerAddress = body.customerAddress ?? linkedAgent.customerAddress;
+          const nextCustomerNotes = body.customerNotes ?? linkedAgent.notes;
+          await tx.agentOrder.update({
+            where: { id: linkedAgent.id },
+            data: {
+              customerName: nextCustomerName,
+              customerPhone: nextCustomerPhone,
+              customerAddress: nextCustomerAddress,
+              notes: nextCustomerNotes,
+            },
+          });
+          const customerLine = [nextCustomerName, nextCustomerPhone, nextCustomerAddress].filter(Boolean).join(" — ");
+          syncedNotes = [customerLine ? `العميل: ${customerLine}` : "", nextCustomerNotes].filter(Boolean).join("\n");
+          await tx.salesOrderStatusLog.create({
+            data: { orderId: existing.id, event: "PRODUCTION_EDIT", fromValue: null, toValue: "تعديل بيانات/تعليق البوليصة", byId: req.user!.id },
+          });
+        } else if (body.customerNotes !== undefined && body.notes === undefined) {
+          syncedNotes = body.customerNotes;
+        }
+      }
+
       await tx.salesOrder.update({
         where: { id: existing.id },
         data: {
           ...(body.date !== undefined ? { date: body.date } : {}),
           ...(body.waybill !== undefined ? { waybill: body.waybill } : {}),
           ...(body.closerName !== undefined ? { closerName: body.closerName } : {}),
-          ...(body.notes !== undefined ? { notes: body.notes } : {}),
+          ...(syncedNotes !== undefined ? { notes: syncedNotes } : body.notes !== undefined ? { notes: body.notes } : {}),
           ...statusTimestamps,
           ...(nextFlagged !== locked.returnFlagged
             ? { returnFlagged: nextFlagged, returnFlaggedAt: nextFlagged ? new Date() : null }
@@ -799,11 +841,40 @@ async function reconcileExecutedOrderStock(
   return { order: refreshed, transitions };
 }
 
+async function syncLinkedAgentOrderLines(tx: Tx, salesOrderId: string) {
+  const linked = await tx.agentOrder.findFirst({ where: { salesOrderId }, select: { id: true } });
+  if (!linked) return;
+  await tx.$queryRaw`SELECT "id" FROM "AgentOrder" WHERE "id" = ${linked.id} FOR UPDATE`;
+  const so = await tx.salesOrder.findUniqueOrThrow({ where: { id: salesOrderId }, include: salesOrderInclude });
+  await tx.agentOrderLine.deleteMany({ where: { orderId: linked.id } });
+  for (const sl of so.lines) {
+    await tx.agentOrderLine.create({
+      data: {
+        orderId: linked.id,
+        productId: sl.productId,
+        productName: sl.productName,
+        quantity: sl.quantity,
+        boxPrice: sl.boxPrice,
+        components: {
+          create: sl.components.map((c) => ({ itemId: c.itemId, quantity: c.quantity })),
+        },
+      },
+    });
+  }
+  const exitCents = so.lines.reduce(
+    (acc, l) => acc + (l.boxPrice !== null ? l.quantity * toCents(l.boxPrice) : orderSellCents([l])),
+    0
+  );
+  const sellPriceStr = centsToDecimalString(exitCents);
+  await tx.agentOrder.update({ where: { id: linked.id }, data: { sellPrice: sellPriceStr } });
+  await tx.salesOrder.update({ where: { id: salesOrderId }, data: { agentSellPrice: sellPriceStr } });
+}
+
 async function withEditableOrder<T>(
   rawId: unknown,
   user: { id: string; role: Role },
   actionLabel: string,
-  fn: (tx: Tx, orderId: string) => Promise<T>
+  fn: (tx: Tx, orderId: string, cur: Awaited<ReturnType<typeof getOrder>>) => Promise<T>
 ) {
   const existing = await getOrder(rawId);
   const res = await prisma().$transaction(async (tx) => {
@@ -818,12 +889,15 @@ async function withEditableOrder<T>(
         throw conflict("لا يمكن تعديل منتجات أوردر بعد تنفيذه أو شحنه أو تسليمه.");
       }
     }
-    await fn(tx, existing.id);
+    await fn(tx, existing.id, cur);
+    let transitions: LowStockTransition[] = [];
     if (cur.status === "EXECUTED" && cur.stockDeducted) {
-      return reconcileExecutedOrderStock(tx, cur, user.id, actionLabel);
+      const rec = await reconcileExecutedOrderStock(tx, cur, user.id, actionLabel);
+      transitions = rec.transitions;
     }
+    await syncLinkedAgentOrderLines(tx, existing.id);
     const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: existing.id }, include: salesOrderInclude });
-    return { order, transitions: [] as LowStockTransition[] };
+    return { order, transitions };
   });
   await handleLowStockTransition(res.transitions);
   return res.order;
@@ -843,7 +917,7 @@ salesRouter.post(
     const products = await loadActiveProducts([body.productId]);
     const product = products.get(body.productId)!;
     const stdSig = compSignature(product.components);
-    const order = await withEditableOrder(req.params.id, req.user!, `إضافة منتج ${product.name}`, async (tx, orderId) => {
+    const order = await withEditableOrder(req.params.id, req.user!, `إضافة منتج ${product.name}`, async (tx, orderId, cur) => {
       const candidates = await tx.salesOrderLine.findMany({
         where: { orderId, productId: product.id },
         select: { id: true, quantity: true, components: { select: { itemId: true, quantity: true } } },
@@ -853,7 +927,13 @@ salesRouter.post(
       if (sameLine) {
         await tx.salesOrderLine.update({ where: { id: sameLine.id }, data: { quantity: Math.min(sameLine.quantity + body.quantity, 1000) } });
       } else {
-        await tx.salesOrderLine.create({ data: { orderId, ...lineCreateData(product, body.quantity) } });
+        await tx.salesOrderLine.create({
+          data: {
+            orderId,
+            ...lineCreateData(product, body.quantity),
+            ...(cur.agentId !== null && product.fixedPrice !== null ? { boxPrice: product.fixedPrice } : {}),
+          },
+        });
       }
     });
     res.status(201).json({ order: serializeOrderForUser(req, order) });

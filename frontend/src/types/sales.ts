@@ -124,6 +124,10 @@ export interface SalesOrderPatch {
   waybill?: string;
   closerName?: string;
   notes?: string;
+  customerName?: string;
+  customerPhone?: string;
+  customerAddress?: string;
+  customerNotes?: string;
   status?: SalesOrderStatus;
   /** علامة «مرتجع» للمراجعة (لا تغيّر الحالة ولا المخزون) */
   returnFlagged?: boolean;

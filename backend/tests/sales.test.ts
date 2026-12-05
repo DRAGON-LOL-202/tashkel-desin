@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/db.ts";
+import { workDateOf } from "../src/utils/attendance.ts";
 import { api, GROUP_ACCESSORIES, login, makeUser, resetDb } from "./helpers.ts";
 
 let admin: string, manager: string, designer: string;
@@ -960,12 +961,14 @@ describe("sales roles: الأدوار الثلاثة المحصورة في ال�
     const exportRes = await api(admin).post("/api/agent-supervisor/orders/export").send({ ids: [created.body.order.id], confirm: true });
     expect(exportRes.status).toBe(200);
 
+    const exportDay = workDateOf(new Date());
     for (const [label, tok] of [["SALES_EDITOR", editor], ["SALES_SUPERVISOR", supervisor]] as const) {
-      const list = await api(tok).get("/api/sales/orders?date=2026-11-23");
+      const list = await api(tok).get(`/api/sales/orders?date=${exportDay}`);
       expect(list.status, label).toBe(200);
       assertNoMoneyLeak(list.body, `${label} GET /sales/orders waybill preview fields`);
       const ord = list.body.orders.find((x: { waybill: string }) => x.waybill === created.body.order.waybill);
       expect(ord).toMatchObject({
+        date: exportDay,
         customerName: "سارة محمود",
         customerPhone: "01012345678 / 01198765432",
         customerAddress: "القاهرة - مدينة نصر",
@@ -1108,6 +1111,85 @@ describe("sales roles: الأدوار الثلاثة المحصورة في ال�
     // أوردر غير معلَّم بطلب إلغاء ← 409
     const unflagged = await mkOrder({ date: "2025-05-12", waybill: "NO-CAN-1" });
     expect((await api(supervisor).post(`/api/sales/orders/${unflagged.id}/confirm-cancel`).send({})).status).toBe(409);
+  });
+
+  it("تعديل بيانات البوليصة والتعليق ومكوّنات الأوردر مباشرة من الإنتاج مع المزامنة الكاملة لأوردر الفتاة", async () => {
+    const agSync = await makeUser("sales_waybill_sync_ag", "SALES_AGENT");
+    await api(admin).put(`/api/sales-agents/${agSync.id}/prefix`).send({ prefix: 940 });
+    const agTok = await login("sales_waybill_sync_ag");
+    const draftDate = "2026-01-15";
+    const created = await api(agTok).post("/api/agent/orders").send({
+      date: draftDate,
+      customerName: "عميل أولي",
+      customerPhone: "01000011111",
+      customerAddress: "الجيزة",
+      notes: "تعليق قديم",
+      lines: [{ productId: bigBox.id, quantity: 1 }],
+    });
+    expect(created.status).toBe(201);
+    const aoId = created.body.order.id as string;
+
+    // التصدير ينشئ SalesOrder بتاريخ يوم التصدير، ويبقي AgentOrder بتاريخ تسجيله
+    expect((await api(agTok).post("/api/agent/orders/export").send({ ids: [aoId], confirm: true })).status).toBe(200);
+    const aoExported = await prisma().agentOrder.findUniqueOrThrow({ where: { id: aoId } });
+    const soId = aoExported.salesOrderId!;
+    const soInitial = await prisma().salesOrder.findUniqueOrThrow({ where: { id: soId } });
+    expect(soInitial.date).toBe(workDateOf(new Date()));
+    expect(aoExported.date).toBe(draftDate);
+
+    // 1. قبل التنفيذ: SALES_EDITOR يعدّل التعليق وبيانات العميل مباشرة (بلا تسريب مبالغ) وتتزامن مع AgentOrder
+    const edPatch = await api(editor).patch(`/api/sales/orders/${soId}`).send({
+      customerName: "عميل محدّث من الإنتاج",
+      customerPhone: "01022233344",
+      customerAddress: "الإسكندرية",
+      customerNotes: "تغليف لون ذهبي",
+    });
+    expect(edPatch.status).toBe(200);
+    assertNoMoneyLeak(edPatch.body, "SALES_EDITOR waybill edit");
+    expect(edPatch.body.order).toMatchObject({
+      customerName: "عميل محدّث من الإنتاج",
+      customerPhone: "01022233344",
+      customerAddress: "الإسكندرية",
+      customerNotes: "تغليف لون ذهبي",
+    });
+    const aoAfterEd = await prisma().agentOrder.findUniqueOrThrow({ where: { id: aoId } });
+    expect(aoAfterEd).toMatchObject({
+      customerName: "عميل محدّث من الإنتاج",
+      customerPhone: "01022233344",
+      customerAddress: "الإسكندرية",
+      notes: "تغليف لون ذهبي",
+    });
+
+    // 2. التنفيذ في الإنتاج: SALES_EDITOR يُمنع من تعديل بيانات البوليصة بعد التنفيذ (409)، بينما مشرف الإنتاج يعدّل ويتزامن فوراً
+    expect((await api(supervisor).patch(`/api/sales/orders/${soId}`).send({ status: "EXECUTED" })).status).toBe(200);
+    expect((await api(editor).patch(`/api/sales/orders/${soId}`).send({ customerNotes: "ممنوع" })).status).toBe(409);
+
+    const supPatch = await api(supervisor).patch(`/api/sales/orders/${soId}`).send({
+      customerNotes: "تعليق معدّل بعد التنفيذ",
+      customerPhone: "01099988877",
+    });
+    expect(supPatch.status).toBe(200);
+    assertNoMoneyLeak(supPatch.body, "SALES_SUPERVISOR post-exec waybill edit");
+    expect(supPatch.body.order.customerNotes).toBe("تعليق معدّل بعد التنفيذ");
+    expect((await prisma().agentOrder.findUniqueOrThrow({ where: { id: aoId } })).notes).toBe("تعليق معدّل بعد التنفيذ");
+
+    // 3. تعديل البنود والمكوّنات في الإنتاج يتزامن مباشرة مع AgentOrderLine وسعر البيع
+    await api(admin).post(`/api/inventory/${rose.id}/movements`).send({ type: "IN", quantity: 10, note: "رصيد كافٍ لاختبار التعديل" });
+    const roseComp = supPatch.body.order.lines[0].components.find((c: { itemId: string }) => c.itemId === rose.id)!;
+    const compPatch = await api(supervisor)
+      .patch(`/api/sales/orders/${soId}/lines/${supPatch.body.order.lines[0].id}/components/${roseComp.id}`)
+      .send({ quantity: 5 });
+    expect(compPatch.status).toBe(200);
+    const syncedAo = await prisma().agentOrder.findUniqueOrThrow({
+      where: { id: aoId },
+      include: { lines: { include: { components: true } } },
+    });
+    const syncedRose = syncedAo.lines[0].components.find((c) => c.itemId === rose.id)!;
+    expect(Number(syncedRose.quantity)).toBe(5);
+
+    // 4. بعد الشحن: يُقفل تعديل بيانات البوليصة (409)
+    expect((await api(admin).patch(`/api/sales/orders/${soId}`).send({ status: "SHIPPED" })).status).toBe(200);
+    expect((await api(supervisor).patch(`/api/sales/orders/${soId}`).send({ customerNotes: "بعد الشحن" })).status).toBe(409);
   });
 });
 

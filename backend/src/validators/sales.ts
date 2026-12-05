@@ -82,6 +82,11 @@ export const updateOrderSchema = z
     waybill: waybill.optional(),
     closerName: closerName.optional(),
     notes: notes.optional(),
+    // تعديل بيانات البوليصة والتعليق مباشرة من شاشة الإنتاج (يتزامن مع أوردر الفتاة إن وُجد)
+    customerName: z.string().trim().min(1, "اسم العميل مطلوب").max(120, "اسم العميل طويل جداً").optional(),
+    customerPhone: z.string().trim().max(60, "رقم الهاتف طويل جداً").optional(),
+    customerAddress: z.string().trim().max(300, "العنوان طويل جداً").optional(),
+    customerNotes: notes.optional(),
     status: z.enum(SALES_ORDER_STATUSES, { message: "حالة غير صالحة" }).optional(),
     // علامة «مرتجع» للمراجعة: لا تغيّر الحالة ولا المخزون
     returnFlagged: z.boolean({ message: "قيمة غير صالحة" }).optional(),
