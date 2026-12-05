@@ -1,6 +1,6 @@
-import { CheckCircle2, ChevronDown, Clock, Layers, ListTodo, Maximize2, Minimize2, Plus, Target, UserRound } from "lucide-react";
+import { CheckCircle2, ChevronDown, Clock, Layers, ListTodo, Maximize2, Minimize2, PackageCheck, Plus, Target, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { AttendanceSession, Task, TeamMember, TimerAction } from "../../types";
+import type { AttendanceSession, Task, TaskBoard, TeamMember, TimerAction } from "../../types";
 import { getTaskElapsed } from "../../hooks/useTaskTimer";
 import { formatDuration } from "../../lib/date";
 import { Button } from "../ui/Button";
@@ -13,6 +13,7 @@ import { AttendanceBar } from "./AttendanceBar";
 
 interface TeamMemberCardProps {
   member: TeamMember;
+  board?: TaskBoard;
   tasks: Task[];
   onAddNormalTask: (member: TeamMember) => void;
   onAddMainTask: (member: TeamMember) => void;
@@ -27,6 +28,7 @@ interface TeamMemberCardProps {
   onAddSubtaskToParent: (task: Task) => void;
   onEdit: (task: Task) => void;
   onSetCurrent: (id: string, current: number) => void;
+  onSetProducedCount?: (id: string, producedCount: number) => void;
   onAddComment: (id: string) => void;
   onDeleteComment: (id: string, commentTime: number) => void;
   onTimer: (id: string, action: TimerAction) => void;
@@ -47,6 +49,7 @@ interface TeamMemberCardProps {
 
 export function TeamMemberCard({
   member,
+  board,
   tasks,
   onAddNormalTask,
   onAddMainTask,
@@ -62,6 +65,7 @@ export function TeamMemberCard({
   onAddSubtaskToParent,
   onEdit,
   onSetCurrent,
+  onSetProducedCount,
   onAddComment,
   onDeleteComment,
   onMoveTask,
@@ -104,6 +108,7 @@ export function TeamMemberCard({
     });
   const completed = rootTasks.filter(isTaskCompleted).length;
   const totalDuration = tasks.reduce((sum, task) => sum + getTaskElapsed(task), 0);
+  const totalProducedCount = tasks.reduce((sum, task) => sum + (task.producedCount ?? 0), 0);
   const completionRate = rootTasks.length > 0 ? Math.round((completed / rootTasks.length) * 100) : 0;
   const ringRadius = 17;
   const ringLength = 2 * Math.PI * ringRadius;
@@ -258,6 +263,15 @@ export function TeamMemberCard({
             <p className="tm-stat-k">معدل الإنجاز</p>
           </div>
         </div>
+        {board === "production" && (
+          <div className="tm-stat" title="إجمالي العدد المسجّل في مهام اليوم">
+            <PackageCheck size={22} aria-hidden className="tm-stat-ico" />
+            <div>
+              <p className="tm-stat-v" dir="ltr">{totalProducedCount}</p>
+              <p className="tm-stat-k">إجمالي العدد</p>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="flex-1 space-y-3">
@@ -315,6 +329,7 @@ export function TeamMemberCard({
                 onDelete={onDelete}
                 onEdit={onEdit}
                 onSetCurrent={onSetCurrent}
+                onSetProducedCount={onSetProducedCount}
                 onAddSubtask={onAddSubtaskToParent}
                 onAddComment={onAddComment}
                 onDeleteComment={onDeleteComment}

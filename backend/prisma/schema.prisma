@@ -131,6 +131,7 @@ model Task {
   attachments  Json         @default("[]")
   target       Int          @default(1)
   current      Int          @default(0)
+  producedCount Int         @default(0)
   priority     TaskPriority @default(MEDIUM)
   status       TaskStatus   @default(NOT_STARTED)
   date         String       @db.VarChar(10)

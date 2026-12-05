@@ -299,3 +299,53 @@ describe("tasks: لوحة الإنتاج (board)", () => {
     expect(await prisma().taskTimer.findUnique({ where: { taskId: t.id } })).toBeNull();
   });
 });
+
+describe("tasks: العداد اليدوي لمهام الإنتاج (producedCount)", () => {
+  const CDAY = "2026-10-12";
+
+  it("يسجل العدد بعد انتهاء المهمة أو أثناءها دون تغيير حالة المهمة، مع منع غير المسؤول عن المهمة (403) ومنع القيم الخاطئة (400)", async () => {
+    const prod = await mk(manager, { assigneeId: d1Id, date: CDAY, title: "تقفيل بوكسات", board: "production" });
+    expect(prod.producedCount).toBe(0);
+
+    // إنهاء المهمة أولاً ثم تسجيل العدد اليدوي = 7
+    const finished = await api(d1).post(`/api/tasks/${prod.id}/end`);
+    expect(finished.status).toBe(200);
+    expect(finished.body.task.status).toBe("completed");
+
+    const set7 = await api(d1).patch(`/api/tasks/${prod.id}/produced-count`).send({ producedCount: 7 });
+    expect(set7.status).toBe(200);
+    expect(set7.body.task.producedCount).toBe(7);
+    expect(set7.body.task.status).toBe("completed");
+
+    // الإدارة تعدّل العدد مباشرة
+    const set12 = await api(manager).patch(`/api/tasks/${prod.id}/produced-count`).send({ producedCount: 12 });
+    expect(set12.status).toBe(200);
+    expect(set12.body.task.producedCount).toBe(12);
+
+    // مستخدم آخر ← 403
+    expect((await api(d2).patch(`/api/tasks/${prod.id}/produced-count`).send({ producedCount: 5 })).status).toBe(403);
+
+    // قيم غير صالحة ← 400
+    expect((await api(d1).patch(`/api/tasks/${prod.id}/produced-count`).send({ producedCount: -1 })).status).toBe(400);
+    expect((await api(d1).patch(`/api/tasks/${prod.id}/produced-count`).send({ producedCount: 3.5 })).status).toBe(400);
+
+    // مهام التصميم لا تقبل العداد اليدوي ← 400
+    const designTask = await mk(d1, { date: CDAY, title: "تصميم بوستر" });
+    expect((await api(d1).patch(`/api/tasks/${designTask.id}/produced-count`).send({ producedCount: 4 })).status).toBe(400);
+
+    // نسخ المهمة يصفر العداد اليدوي للنسخة الجديدة
+    const copied = await api(manager).post(`/api/tasks/${prod.id}/copy`).send({ assigneeId: d2Id });
+    expect(copied.status).toBe(201);
+    expect(copied.body.task.producedCount).toBe(0);
+  });
+
+  it("مشرف المبيعات صاحب كرت إنتاج يسجل العدد اليدوي لمهمته ← 200", async () => {
+    const sup = await makeUser("prod_cnt_sup", "SALES_SUPERVISOR", { showProductionCard: true });
+    const supTok = await login("prod_cnt_sup");
+    const prodTask = await mk(manager, { assigneeId: sup.id, date: CDAY, title: "فرز أوردرات", board: "production" });
+    expect((await api(supTok).post(`/api/tasks/${prodTask.id}/end`)).status).toBe(200);
+    const upd = await api(supTok).patch(`/api/tasks/${prodTask.id}/produced-count`).send({ producedCount: 15 });
+    expect(upd.status).toBe(200);
+    expect(upd.body.task.producedCount).toBe(15);
+  });
+});

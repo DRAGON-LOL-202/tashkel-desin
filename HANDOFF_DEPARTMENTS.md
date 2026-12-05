@@ -249,16 +249,17 @@
 | الفحص | الأمر | النتيجة | التفاصيل المرصودة |
 | --- | --- | --- | --- |
 | فحص أنواع Backend | `cd backend && npm run typecheck` | **PASS** | `tsc -p tsconfig.json --noEmit` — خروج برمز 0 (0 أخطاء) |
-| اختبارات Backend الكاملة | `cd backend && npm test` | **PASS** | **28 ملفاً نجح / 28**، **469 اختباراً نجح / 469** (0 فشل، 0 تخطي) في `189.26s` |
-| بناء Backend | `cd backend && npm run build` | **PASS** | `prisma generate` (`342ms`) + `tsc -p tsconfig.json` — خروج برمز 0 |
-| فحص Frontend Lint | `cd frontend && npm run lint` | **PASS** | `oxlint` — `0 errors`, `20 warnings` على 185 ملفاً (`102ms`) |
-| بناء Frontend | `cd frontend && npm run build` | **PASS** | `tsc -b && vite build` — اكتمل في `2.30s` |
+| اختبارات Backend الكاملة | `cd backend && npm test` | **PASS** | **28 ملفاً نجح / 28**، **471 اختباراً نجح / 471** (0 فشل، 0 تخطي) في `86.46s` |
+| بناء Backend | `cd backend && npm run build` | **PASS** | `prisma generate` (`381ms`) + `tsc -p tsconfig.json` — خروج برمز 0 |
+| فحص Frontend Lint | `cd frontend && npm run lint` | **PASS** | `oxlint` — `0 errors`, `20 warnings` على 185 ملفاً (`97ms`) |
+| بناء Frontend | `cd frontend && npm run build` | **PASS** | `tsc -b && vite build` — اكتمل في `2.24s` |
 | اختبار المتصفح الحي (E2E) | — | **NOT RUN** | لم يُشغَّل متصفح فعلي للنقر البصري |
 
 ### آخر تحديثات مضافة
 - **تعديل بيانات البوليصة والتعليق مباشرة من الإنتاج**: أتيح في نافذة تعديل الأوردر ([OrderEditModal.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/sales/OrderEditModal.tsx)) وبطاقة الأوردر ([SalesOrderCard.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/sales/SalesOrderCard.tsx)) تعديل بيانات العميل في البوليصة (`customerName`, `customerPhone`, `customerAddress`) والتعليق (`customerNotes` / `notes`) مباشرة عبر `PATCH /api/sales/orders/:id`، مع المزامنة الفورية إلى `AgentOrder`، ومزامنة تعديلات البنود والمكونات وسعر البيع عبر `syncLinkedAgentOrderLines`.
 - **تاريخ التصدير = يوم التصدير الفعلي**: عند التصدير في `exportAgentOrder` ([agent.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/backend/src/routes/agent.ts)) يُنشأ `SalesOrder` بتاريخ `todayLocal()` (يوم التصدير) مع إبقاء `AgentOrder.date` بتاريخ التسجيل الأصلي.
 - **حصر إضافة مكوّنات الأوردر في «اكسسوارات وهدايا»**: تصفية قائمة الإضافة في [Sales.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/pages/Sales.tsx) و[OrderComponentsEditor.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/sales/OrderComponentsEditor.tsx) لتقتصر على مجموعة `ACCESSORIES_GIFTS` بلا اقتطاع بعد 8 أصناف، ومنع إضافة أصناف `MATERIALS` لـ `SALES_SUPERVISOR` و`SALES_EDITOR` في [sales.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/backend/src/routes/sales.ts).
+- **العداد اليدوي لمهام الإنتاج (`0034_task_produced_count`)**: إضافة `producedCount` على `Task` ومسار `PATCH /api/tasks/:id/produced-count` ([tasks.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/backend/src/routes/tasks.ts)) مع شريط إدخال وزيادة/إنقاص العدد في [TaskCard.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/tasks/TaskCard.tsx) وإحصائية «إجمالي العدد» في [TeamMemberCard.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/tasks/TeamMemberCard.tsx) وتصدير «العدد المسجّل» في [dailyReport.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/lib/dailyReport.ts).
 
 ---
 
@@ -274,7 +275,7 @@
    npx prisma migrate deploy
    npm run build
    ```
-   (تتضمن migrations الجديدة `0025_user_token_version` حتى `0032_order_postpone`، بالإضافة إلى الترحيل الجديد `0033_supervisor_post_production_workflow` الخاص بتسليم الأوردرات للمحاسب وملاحظات التعديل/طلب الإلغاء بعد التنفيذ).
+   (تتضمن migrations الجديدة `0025_user_token_version` حتى `0033_supervisor_post_production_workflow` والترحيل الجديد `0034_task_produced_count` الخاص بالعداد اليدوي لمهام الإنتاج).
 3. **بناء ونشر الواجهة**:
    ```bash
    cd frontend

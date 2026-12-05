@@ -1,4 +1,4 @@
-import { AlarmClock, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ClipboardList, Clock, Copy, Layers, MessageSquareText, Minus, Move, Pause, Pencil, Play, Plus, RotateCcw, Timer, Trash2 } from "lucide-react";
+import { AlarmClock, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ClipboardList, Clock, Copy, Layers, MessageSquareText, Minus, Move, PackageCheck, Pause, Pencil, Play, Plus, RotateCcw, Timer, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { Task, TimerAction } from "../../types";
 import { calculateParentProgress, calculateTaskProgress } from "../../lib/taskProgress";
@@ -25,6 +25,7 @@ interface TaskCardProps {
   onDelete: (task: Task) => void;
   onEdit: (task: Task) => void;
   onSetCurrent: (id: string, current: number) => void;
+  onSetProducedCount?: (id: string, producedCount: number) => void;
   onAddSubtask: (task: Task) => void;
   onAddComment: (id: string) => void;
   onDeleteComment: (id: string, commentTime: number) => void;
@@ -40,6 +41,79 @@ function NumberBadge({ value, size = "md", done = false }: { value?: number; siz
     >
       {value}
     </span>
+  );
+}
+
+/** عدّاد يدوي لمهام الإنتاج: تسجيل الكمية المنجزة (مثل 7 بوكسات) أثناء المهمة أو بعد إنهائها */
+function ProductionCountControl({ value, completed, onCommit }: { value: number; completed: boolean; onCommit: (next: number) => void }) {
+  const [text, setText] = useState(String(value));
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    setText(String(value));
+  }
+
+  const commit = () => {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      setText(String(value));
+      return;
+    }
+    const n = Math.floor(Number(trimmed));
+    if (!Number.isFinite(n) || n < 0 || n > 1_000_000) {
+      setText(String(value));
+      return;
+    }
+    if (n !== value) onCommit(n);
+    else setText(String(n));
+  };
+
+  return (
+    <div className={"tr-counter-bar" + (value > 0 ? " is-recorded" : "") + (completed ? " is-done" : "")}>
+      <span className="tr-counter-label">
+        <PackageCheck size={14} aria-hidden />
+        <span>العدد اليدوي:</span>
+        {completed && value === 0 && <span className="tr-counter-hint">سجّل العدد بعد الانتهاء</span>}
+      </span>
+      <div className="tr-counter-controls">
+        <button
+          type="button"
+          className="tr-step"
+          onClick={() => onCommit(Math.max(0, value - 1))}
+          disabled={value <= 0}
+          aria-label="إنقاص العدد اليدوي"
+          title="إنقاص العدد"
+        >
+          <Minus size={13} />
+        </button>
+        <input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={1_000_000}
+          step={1}
+          dir="ltr"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
+          aria-label="العدد اليدوي المنجز"
+          className="tr-counter-input"
+        />
+        <button
+          type="button"
+          className="tr-step"
+          onClick={() => onCommit(Math.min(1_000_000, value + 1))}
+          disabled={value >= 1_000_000}
+          aria-label="زيادة العدد اليدوي"
+          title="زيادة العدد"
+        >
+          <Plus size={13} />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -142,7 +216,7 @@ const priorityLabels = { low: "منخفضة", medium: "متوسطة", high: "ع�
 
 type RowHandlers = Pick<
   TaskCardProps,
-  "getSubtasks" | "taskNumbers" | "onStart" | "onRequestStop" | "onFinish" | "onReopen" | "onDelete" | "onEdit" | "onSetCurrent" | "onAddSubtask" | "onAddComment" | "onDeleteComment" | "onTimer"
+  "getSubtasks" | "taskNumbers" | "onStart" | "onRequestStop" | "onFinish" | "onReopen" | "onDelete" | "onEdit" | "onSetCurrent" | "onSetProducedCount" | "onAddSubtask" | "onAddComment" | "onDeleteComment" | "onTimer"
 >;
 
 /**
@@ -165,6 +239,7 @@ function TaskRowLine({ task, h, variant, menuBase }: { task: Task; h: RowHandler
   const allSubtasks = hasSubtasks ? getAllSubtasks(task.id, h.getSubtasks) : [];
   const completedSubtasks = allSubtasks.filter((subtask) => subtask.status === "completed").length;
   const subtasksDuration = allSubtasks.reduce((sum, subtask) => sum + getTaskElapsed(subtask), 0);
+  const subtasksProducedCount = allSubtasks.reduce((sum, subtask) => sum + (subtask.producedCount ?? 0), 0);
   const percentage = hasSubtasks ? calculateParentProgress(children) : calculateTaskProgress(task);
   const displayCompleted = hasSubtasks ? percentage >= 100 : isCompleted;
   const progressCount = hasSubtasks ? completedSubtasks + "/" + allSubtasks.length : task.current + "/" + task.target;
@@ -311,6 +386,23 @@ function TaskRowLine({ task, h, variant, menuBase }: { task: Task; h: RowHandler
         )}
       </div>
 
+      {task.board === "production" && !hasSubtasks && h.onSetProducedCount && (
+        <ProductionCountControl
+          value={task.producedCount ?? 0}
+          completed={isCompleted}
+          onCommit={(next) => h.onSetProducedCount!(task.id, next)}
+        />
+      )}
+      {task.board === "production" && hasSubtasks && subtasksProducedCount > 0 && (
+        <div className="tr-counter-bar is-recorded">
+          <span className="tr-counter-label">
+            <PackageCheck size={14} aria-hidden />
+            <span>إجمالي العدد اليدوي للفرعيات:</span>
+          </span>
+          <span dir="ltr" className="font-mono text-xs font-bold text-primary-deep">{subtasksProducedCount}</span>
+        </div>
+      )}
+
       {hasStopNotes && (
         <button type="button" className="tr-stopline" onClick={() => setDetailsOpen((value) => !value)} aria-expanded={detailsOpen} title="عرض سجل التوقفات كاملًا">
           <Pause size={13} aria-hidden />
@@ -330,6 +422,9 @@ function TaskRowLine({ task, h, variant, menuBase }: { task: Task; h: RowHandler
                 <span>المهام: <b>{allSubtasks.length}</b></span>
                 <span>المكتملة: <b>{completedSubtasks}</b></span>
                 <span>الإنجاز: <b dir="ltr">{percentage}%</b></span>
+                {task.board === "production" && (
+                  <span><PackageCheck size={14} aria-hidden />العدد المسجّل: <b dir="ltr">{subtasksProducedCount}</b></span>
+                )}
                 <span><Clock size={14} aria-hidden />إجمالي الوقت: <b dir="ltr">{formatDuration(subtasksDuration)}</b></span>
               </>
             ) : (
@@ -338,6 +433,9 @@ function TaskRowLine({ task, h, variant, menuBase }: { task: Task; h: RowHandler
                 <span><CalendarDays size={14} aria-hidden />انتهت: <b>{formatArabicTime(task.endTime)}</b></span>
                 <span><Clock size={14} aria-hidden />الوقت: <b dir="ltr">{formatDuration(elapsed)}</b></span>
                 <span>الإنجاز: <b dir="ltr">{task.current}/{task.target}</b></span>
+                {task.board === "production" && (
+                  <span><PackageCheck size={14} aria-hidden />العدد اليدوي: <b dir="ltr">{task.producedCount ?? 0}</b></span>
+                )}
               </>
             )}
           </div>
@@ -393,8 +491,8 @@ function SubtaskRow({ task, h }: { task: Task; h: RowHandlers }) {
   return <TaskRowLine task={task} h={h} variant="sub" menuBase={menuBase} />;
 }
 
-export function TaskCard({ task, getSubtasks, taskNumbers, onStart, onRequestStop, onFinish, onReopen, onMoveToDate, onCopy, onDelete, onEdit, onSetCurrent, onAddSubtask, onAddComment, onDeleteComment, onTimer }: TaskCardProps) {
-  const h: RowHandlers = { getSubtasks, taskNumbers, onStart, onRequestStop, onFinish, onReopen, onDelete, onEdit, onSetCurrent, onAddSubtask, onAddComment, onDeleteComment, onTimer };
+export function TaskCard({ task, getSubtasks, taskNumbers, onStart, onRequestStop, onFinish, onReopen, onMoveToDate, onCopy, onDelete, onEdit, onSetCurrent, onSetProducedCount, onAddSubtask, onAddComment, onDeleteComment, onTimer }: TaskCardProps) {
+  const h: RowHandlers = { getSubtasks, taskNumbers, onStart, onRequestStop, onFinish, onReopen, onDelete, onEdit, onSetCurrent, onSetProducedCount, onAddSubtask, onAddComment, onDeleteComment, onTimer };
   // الإجراءات الثانوية تظهر عند الضغط على الثلاث نقاط فقط
   const menuBase: TaskMenuItem[] = [
     { key: "edit", label: "تعديل المهمة", icon: <Pencil size={16} />, onSelect: () => onEdit(task) },

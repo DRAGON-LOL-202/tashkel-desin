@@ -17,6 +17,7 @@ import {
   listQuerySchema,
   moveSchema,
   moveUnfinishedSchema,
+  producedCountSchema,
   progressSchema,
   reorderSchema,
   stopSchema,
@@ -527,6 +528,7 @@ tasksRouter.post(
             attachments: copiedAttachments(node.attachments),
             target: node.target,
             current: 0,
+            producedCount: 0,
             priority: node.priority,
             status: "NOT_STARTED",
             date: source.date,
@@ -689,6 +691,18 @@ tasksRouter.patch(
       await notifyCompleted(req.user!, task);
     }
     if (!done && task.status === "COMPLETED") await notifyReopened(req.user!, task);
+    await respondTask(res, task.id);
+  })
+);
+
+// العداد اليدوي لمهام الإنتاج (يعمل أثناء أو بعد إنهاء المهمة دون تغيير حالتها)
+tasksRouter.patch(
+  "/:id/produced-count",
+  asyncHandler(async (req, res) => {
+    const { producedCount } = producedCountSchema.parse(req.body);
+    const task = await getTaskFor(req.user!, req.params.id);
+    if (task.board !== "PRODUCTION") throw badRequest("العداد اليدوي متاح لمهام الإنتاج فقط");
+    await prisma().task.update({ where: { id: task.id }, data: { producedCount } });
     await respondTask(res, task.id);
   })
 );

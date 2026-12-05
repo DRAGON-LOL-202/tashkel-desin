@@ -126,11 +126,12 @@ function derivedStatus(groupTasks: Task[], task: Task): string {
 
 const blanks = (n: number, s: CellStyle): XlsxCell[] => Array.from({ length: n }, () => ({ v: "", s }));
 
-/** خلايا المهمة من «النوع» إلى «أضافها» (16 خلية) — مشتركة بين الورقة المجمَّعة وورقة الجدول */
-function taskCells(groupTasks: Task[], task: Task, depth: number, date: string, now: number): XlsxCell[] {
+/** خلايا المهمة من «النوع» إلى «أضافها» (+ «العدد المسجّل» في الإنتاج) */
+function taskCells(groupTasks: Task[], task: Task, depth: number, date: string, now: number, includeProducedCount: boolean): XlsxCell[] {
   const kids = groupTasks.filter((t) => t.parentId === task.id);
   const hasKids = kids.length > 0;
-  const family = hasKids ? [task, ...descendants(groupTasks, task.id)] : [task];
+  const desc = hasKids ? descendants(groupTasks, task.id) : [];
+  const family = hasKids ? [task, ...desc] : [task];
   const done = hasKids ? isTreeDone(groupTasks, task) : task.status === "completed";
   const progress = hasKids ? calculateParentProgress(kids) : calculateTaskProgress(task);
   const withKids = hasKids ? family.reduce((sum, t) => sum + elapsedMs(t, now), 0) : null;
@@ -138,6 +139,7 @@ function taskCells(groupTasks: Task[], task: Task, depth: number, date: string, 
   // المهمة التي لها فرعيات: الإنجاز والبدء والانتهاء والحالة تُشتق من فرعياتها (لا تُترك على حالتها المخزَّنة)
   const current = hasKids ? kids.reduce((sum, k) => sum + Math.min(Math.max(0, k.current), Math.max(0, k.target)), 0) : task.current;
   const target = hasKids ? kids.reduce((sum, k) => sum + Math.max(0, k.target), 0) : task.target;
+  const produced = hasKids ? desc.reduce((sum, d) => sum + (d.producedCount ?? 0), 0) : (task.producedCount ?? 0);
   const starts = family.map((t) => t.startedAt ?? t.startTime).filter((v): v is number => !!v);
   const ends = family.map((t) => t.endTime).filter((v): v is number => !!v);
   const startMs = hasKids ? (starts.length > 0 ? Math.min(...starts) : undefined) : (task.startedAt ?? task.startTime);
@@ -162,6 +164,7 @@ function taskCells(groupTasks: Task[], task: Task, depth: number, date: string, 
     { v: stopLines(task, date), s: "text" },
     { v: (task.comments ?? []).map((c) => (c.userName ? `${c.userName}: ${c.text}` : c.text)).join("\n"), s: "text" },
     { v: task.createdByName ?? "", s: "text" },
+    ...(includeProducedCount ? [{ v: produced, s: "number" as const }] : []),
   ];
 }
 
@@ -178,24 +181,27 @@ function totalRow(len: number, at: { label: number; note: number; work: number; 
 export function buildDailyReportSheets(tasks: Task[], members: MemberLike[], date: string, now: number = Date.now()): XlsxSheet[] {
   const dayTasks = tasks.filter((t) => t.date === date);
   const groups = groupByMember(dayTasks, members);
+  const isProductionReport = dayTasks.some((t) => t.board === "production");
 
   // ---------- ورقة الملخص ----------
-  const summaryHeader: XlsxRow = ["المصمم", "المسمى الوظيفي", "المهام الرئيسية", "المكتملة", "غير المكتملة", "وقت العمل", "نسبة المكتملة"].map(
-    (v): XlsxCell => ({ v, s: "header" })
-  );
+  const summaryLabels = ["المصمم", "المسمى الوظيفي", "المهام الرئيسية", "المكتملة", "غير المكتملة", "وقت العمل", "نسبة المكتملة", ...(isProductionReport ? ["إجمالي العدد"] : [])];
+  const summaryHeader: XlsxRow = summaryLabels.map((v): XlsxCell => ({ v, s: "header" }));
   const summaryRows: XlsxRow[] = [];
   let totalMain = 0;
   let totalDone = 0;
   let totalMs = 0;
+  let grandProduced = 0;
 
   for (const g of groups) {
     const ids = new Set(g.tasks.map((t) => t.id));
     const mains = g.tasks.filter((t) => !t.parentId || !ids.has(t.parentId));
     const done = mains.filter((t) => isTreeDone(g.tasks, t)).length;
     const ms = g.tasks.reduce((sum, t) => sum + elapsedMs(t, now), 0);
+    const produced = g.tasks.reduce((sum, t) => sum + (t.producedCount ?? 0), 0);
     totalMain += mains.length;
     totalDone += done;
     totalMs += ms;
+    grandProduced += produced;
     summaryRows.push([
       { v: g.name, s: "text" },
       { v: g.role, s: "text" },
@@ -204,14 +210,15 @@ export function buildDailyReportSheets(tasks: Task[], members: MemberLike[], dat
       { v: mains.length - done, s: "number" },
       { v: asExcelDuration(ms), s: "duration" },
       { v: mains.length ? done / mains.length : 0, s: "percent" },
+      ...(isProductionReport ? [{ v: produced, s: "number" as const }] : []),
     ]);
   }
 
   const summary: XlsxSheet = {
     name: "الملخص",
     rtl: true,
-    widths: [24, 20, 16, 12, 14, 14, 16],
-    merges: ["A1:G1"],
+    widths: [24, 20, 16, 12, 14, 14, 16, ...(isProductionReport ? [14] : [])],
+    merges: [isProductionReport ? "A1:H1" : "A1:G1"],
     freezeRows: 3,
     rows: [
       [{ v: `تقرير المهام اليومي — ${arabicLongDate(date)}`, s: "title" }],
@@ -230,6 +237,7 @@ export function buildDailyReportSheets(tasks: Task[], members: MemberLike[], dat
               { v: totalMain - totalDone, s: "totalNumber" },
               { v: asExcelDuration(totalMs), s: "totalDuration" },
               { v: totalMain ? totalDone / totalMain : 0, s: "totalPercent" },
+              ...(isProductionReport ? [{ v: grandProduced, s: "totalNumber" as const }] : []),
             ] as XlsxRow,
           ]
         : []),
@@ -237,7 +245,25 @@ export function buildDailyReportSheets(tasks: Task[], members: MemberLike[], dat
   };
 
   // ---------- الورقة المجمَّعة: كل مصمم ومهامه وإجماليه، ثم الإجمالي العام ----------
-  const TASK_HEADERS = ["النوع", "المهمة", "الوصف", "الأولوية", "الحالة", "المنجز", "المطلوب", "النسبة", "بدأت", "انتهت", "مدة العمل", "الإجمالي مع الفرعيات", "مدة التوقف", "سجل التوقفات", "التعليقات", "أضافها"];
+  const TASK_HEADERS = [
+    "النوع",
+    "المهمة",
+    "الوصف",
+    "الأولوية",
+    "الحالة",
+    "المنجز",
+    "المطلوب",
+    "النسبة",
+    "بدأت",
+    "انتهت",
+    "مدة العمل",
+    "الإجمالي مع الفرعيات",
+    "مدة التوقف",
+    "سجل التوقفات",
+    "التعليقات",
+    "أضافها",
+    ...(isProductionReport ? ["العدد المسجّل"] : []),
+  ];
   const head = (labels: string[]): XlsxRow => labels.map((v): XlsxCell => ({ v, s: "header" }));
 
   const fullRows: XlsxRow[] = [
@@ -247,6 +273,7 @@ export function buildDailyReportSheets(tasks: Task[], members: MemberLike[], dat
   ];
   const fullMerges: string[] = ["A1:F1"];
   const FULL_AT = { label: 2, note: 3, work: 11, pause: 13 };
+  const fullColCount = TASK_HEADERS.length + 1;
   let grandWork = 0;
   let grandPause = 0;
   let grandSubs = 0;
@@ -263,30 +290,30 @@ export function buildDailyReportSheets(tasks: Task[], members: MemberLike[], dat
     grandPause += pauseTotal;
     grandSubs += g.tasks.length - mains.length;
 
-    fullRows.push([{ v: g.role ? `${g.name} — ${g.role}` : g.name, s: "header" }, ...blanks(16, "header")]);
+    fullRows.push([{ v: g.role ? `${g.name} — ${g.role}` : g.name, s: "header" }, ...blanks(TASK_HEADERS.length, "header")]);
     fullMerges.push(`A${fullRows.length}:F${fullRows.length}`);
 
     let n = 0;
     for (const { task, depth } of orderTree(g.tasks)) {
       n += 1;
-      fullRows.push([{ v: n, s: "number" }, ...taskCells(g.tasks, task, depth, date, now)]);
+      fullRows.push([{ v: n, s: "number" }, ...taskCells(g.tasks, task, depth, date, now, isProductionReport)]);
     }
     fullRows.push(
-      totalRow(17, FULL_AT, `إجمالي ${g.name}`, `رئيسية: ${mains.length} · فرعية: ${g.tasks.length - mains.length} · مكتملة: ${doneMains}`, workMs, pauseTotal)
+      totalRow(fullColCount, FULL_AT, `إجمالي ${g.name}`, `رئيسية: ${mains.length} · فرعية: ${g.tasks.length - mains.length} · مكتملة: ${doneMains}`, workMs, pauseTotal)
     );
     fullRows.push([]);
   }
 
   if (groups.length > 0) {
     fullRows.push(
-      totalRow(17, FULL_AT, "الإجمالي العام", `رئيسية: ${totalMain} · فرعية: ${grandSubs} · مكتملة: ${totalDone}`, grandWork, grandPause)
+      totalRow(fullColCount, FULL_AT, "الإجمالي العام", `رئيسية: ${totalMain} · فرعية: ${grandSubs} · مكتملة: ${totalDone}`, grandWork, grandPause)
     );
   }
 
   const full: XlsxSheet = {
     name: "التقرير التفصيلي",
     rtl: true,
-    widths: [5, 10, 36, 36, 11, 13, 9, 9, 10, 12, 12, 13, 16, 13, 40, 38, 18],
+    widths: [5, 10, 36, 36, 11, 13, 9, 9, 10, 12, 12, 13, 16, 13, 40, 38, 18, ...(isProductionReport ? [14] : [])],
     merges: fullMerges,
     freezeRows: 3,
     rows: fullRows,
@@ -298,19 +325,20 @@ export function buildDailyReportSheets(tasks: Task[], members: MemberLike[], dat
   for (const g of groups) {
     for (const { task, depth } of orderTree(g.tasks)) {
       tn += 1;
-      tableRows.push([{ v: tn, s: "number" }, { v: g.name, s: "text" }, ...taskCells(g.tasks, task, depth, date, now)]);
+      tableRows.push([{ v: tn, s: "number" }, { v: g.name, s: "text" }, ...taskCells(g.tasks, task, depth, date, now, isProductionReport)]);
     }
   }
+  const tableColCount = TASK_HEADERS.length + 2;
   const table: XlsxSheet = {
     name: "جدول المهام",
     rtl: true,
-    widths: [5, 20, 10, 36, 36, 11, 13, 9, 9, 10, 12, 12, 13, 16, 13, 40, 38, 18],
+    widths: [5, 20, 10, 36, 36, 11, 13, 9, 9, 10, 12, 12, 13, 16, 13, 40, 38, 18, ...(isProductionReport ? [14] : [])],
     freezeRows: 1,
-    autoFilter: tableRows.length > 0 ? `A1:R${tableRows.length + 1}` : undefined,
+    autoFilter: tableRows.length > 0 ? `A1:${isProductionReport ? "S" : "R"}${tableRows.length + 1}` : undefined,
     rows: [
       head(["#", "المسؤول", ...TASK_HEADERS]),
       ...tableRows,
-      ...(tableRows.length > 0 ? [[] as XlsxRow, totalRow(18, { label: 3, note: 4, work: 12, pause: 14 }, "الإجمالي", `${tableRows.length} مهمة`, grandWork, grandPause)] : []),
+      ...(tableRows.length > 0 ? [[] as XlsxRow, totalRow(tableColCount, { label: 3, note: 4, work: 12, pause: 14 }, "الإجمالي", `${tableRows.length} مهمة`, grandWork, grandPause)] : []),
     ],
   };
 

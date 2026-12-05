@@ -540,6 +540,37 @@ body {
 }
 .tr-finish:hover { background: color-mix(in srgb, var(--primary) 14%, transparent); border-color: var(--primary-deep); }
 
+/* العداد اليدوي لمهام الإنتاج (تسجيل العدد المنجز أثناء أو بعد إنهاء المهمة) */
+.tr-counter-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem;
+  margin-top: 0.45rem; padding: 0.35rem 0.65rem; border-radius: 10px;
+  border: 1px dashed color-mix(in srgb, var(--border) 90%, transparent);
+  background: color-mix(in srgb, var(--background) 45%, transparent);
+}
+.tr-counter-bar.is-done:not(.is-recorded) {
+  border-color: color-mix(in srgb, var(--primary-deep) 45%, var(--border));
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+}
+.tr-counter-bar.is-recorded {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--primary-dark) 45%, var(--border));
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.tr-counter-label {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  font-size: 0.78rem; font-weight: 600; color: var(--muted);
+}
+.tr-counter-bar.is-recorded .tr-counter-label { color: var(--primary-deep); }
+.tr-counter-hint { font-size: 0.72rem; font-weight: 500; opacity: 0.85; }
+.tr-counter-controls { display: inline-flex; align-items: center; gap: 0.35rem; }
+.tr-counter-input {
+  width: 4.2rem; height: 1.7rem; padding: 0 0.35rem; border-radius: 8px; text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; font-weight: 700;
+  font-variant-numeric: tabular-nums; color: var(--text);
+  border: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 90%, transparent);
+}
+.tr-counter-input:focus { outline: none; border-color: var(--primary-deep); }
+
 .tr-cm-cell { display: inline-flex; width: 2.1rem; justify-content: center; }
 .tr-menu { display: inline-flex; }
 .tr-ico {

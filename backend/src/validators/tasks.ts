@@ -59,6 +59,7 @@ export const listQuerySchema = z.object({
 });
 
 export const progressSchema = z.object({ current });
+export const producedCountSchema = z.object({ producedCount: current });
 export const stopSchema = z.object({ note: z.string().trim().max(500).optional() });
 export const commentSchema = z.object({ text: z.string().trim().min(1, "نص التعليق مطلوب").max(2000) });
 export const reorderSchema = z.object({ orderedIds: z.array(id).min(1).max(2000) });

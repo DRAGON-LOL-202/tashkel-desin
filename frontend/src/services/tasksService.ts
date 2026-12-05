@@ -133,6 +133,11 @@ export const tasksService = {
     return task;
   },
 
+  async setProducedCount(id: string, producedCount: number): Promise<Task> {
+    const { task } = await api<TaskResponse>(`/tasks/${id}/produced-count`, { method: "PATCH", body: { producedCount } });
+    return task;
+  },
+
   async start(id: string): Promise<Task> {
     const { task } = await api<TaskResponse>(`/tasks/${id}/start`, { method: "POST" });
     return task;

@@ -57,6 +57,7 @@ export interface Task {
   attachments?: ImageAttachment[];
   target: number;
   current: number;
+  producedCount?: number;
   assigneeId: TeamMemberId;
   assigneeName?: string;
   createdById?: string;

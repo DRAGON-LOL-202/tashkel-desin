@@ -20,6 +20,7 @@ interface TaskRow {
   attachments: unknown;
   target: number;
   current: number;
+  producedCount: number;
   priority: string;
   status: string;
   date: string;
@@ -57,6 +58,7 @@ export function serializeTask(t: TaskRow) {
     attachments: serializeAttachments(t.attachments),
     target: t.target,
     current: t.current,
+    producedCount: t.producedCount,
     assigneeId: t.assignedToId,
     assigneeName: t.assignedTo.name,
     createdById: t.createdById,

@@ -317,6 +317,8 @@ export default function Dashboard({ board = "design" }: { board?: TaskBoard }) {
 
   const handleSetCurrent = (id: string, current: number) => void mutate(() => tasksService.setCurrent(id, current));
 
+  const handleSetProducedCount = (id: string, producedCount: number) => void mutate(() => tasksService.setProducedCount(id, producedCount));
+
   const handleAddComment = async (comment: string) => {
     if (!commentTaskId) return;
     const id = commentTaskId;
@@ -430,6 +432,7 @@ export default function Dashboard({ board = "design" }: { board?: TaskBoard }) {
             <TeamMemberCard
               key={member.id}
               member={member}
+              board={board}
               tasks={dayTasks.filter((task) => task.assigneeId === member.id)}
               onAddNormalTask={handleOpenNormalTask}
               onAddMainTask={handleOpenNewTask}
@@ -445,6 +448,7 @@ export default function Dashboard({ board = "design" }: { board?: TaskBoard }) {
               onAddSubtaskToParent={handleAddSubtask}
               onEdit={handleEdit}
               onSetCurrent={handleSetCurrent}
+              onSetProducedCount={board === "production" ? handleSetProducedCount : undefined}
               onAddComment={setCommentTaskId}
               onDeleteComment={handleDeleteComment}
               onMoveTask={handleMoveTask}
