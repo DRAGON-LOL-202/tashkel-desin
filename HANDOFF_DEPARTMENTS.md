@@ -251,8 +251,8 @@
 | فحص أنواع Backend | `cd backend && npm run typecheck` | **PASS** | `tsc -p tsconfig.json --noEmit` — خروج برمز 0 (0 أخطاء) |
 | اختبارات Backend الكاملة | `cd backend && npm test` | **PASS** | **28 ملفاً نجح / 28**، **471 اختباراً نجح / 471** (0 فشل، 0 تخطي) في `53.23s` |
 | بناء Backend | `cd backend && npm run build` | **PASS** | `prisma generate` (`231ms`) + `tsc -p tsconfig.json` — خروج برمز 0 |
-| فحص Frontend Lint | `cd frontend && npm run lint` | **PASS** | `oxlint` — `0 errors`, `20 warnings` على 185 ملفاً (`81ms`) |
-| بناء Frontend | `cd frontend && npm run build` | **PASS** | `tsc -b && vite build` — اكتمل في `1.53s` |
+| فحص Frontend Lint | `cd frontend && npm run lint` | **PASS** | `oxlint` — `0 errors`, `20 warnings` على 185 ملفاً (`75ms`) |
+| بناء Frontend | `cd frontend && npm run build` | **PASS** | `tsc -b && vite build` — اكتمل في `2.49s` |
 | اختبار المتصفح الحي (E2E) | — | **NOT RUN** | لم يُشغَّل متصفح فعلي للنقر البصري |
 
 ### آخر تحديثات مضافة
@@ -262,6 +262,7 @@
 - **العداد اليدوي لمهام الإنتاج (`0034_task_produced_count`)**: إضافة `producedCount` على `Task` ومسار `PATCH /api/tasks/:id/produced-count` ([tasks.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/backend/src/routes/tasks.ts)) مع شريط إدخال وزيادة/إنقاص العدد في [TaskCard.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/tasks/TaskCard.tsx) وإحصائية «إجمالي العدد» في [TeamMemberCard.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/tasks/TeamMemberCard.tsx) وتصدير «العدد المسجّل» في [dailyReport.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/lib/dailyReport.ts).
 - **قائمة «Prefix الفتيات وترقيم البوليصات» المنسدلة**: تحويل [PrefixManager.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/agent/PrefixManager.tsx) إلى بطاقة مطوية افتراضياً قابلة للفتح والطي مثل بطاقة صفحات البيع.
 - **رقم البوليصة من 6 أرقام (`Prefix × 1000 + التسلسل`)**: تحديث `WAYBILL_PREFIX_MULTIPLIER = 1000` في [agentMath.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/backend/src/utils/agentMath.ts) و[agent.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/backend/src/routes/agent.ts) و[sales.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/backend/src/routes/sales.ts) وواجهات [AgentOrders.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/pages/AgentOrders.tsx) و[PrefixManager.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/agent/PrefixManager.tsx) و[UserModal.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/users/UserModal.tsx).
+- **تنسيق تاريخ البوليصة `DD/MM/YYYY` (الشهر في المنتصف)**: تحديث [waybillPdf.ts](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/lib/waybillPdf.ts) و[SalesOrderWaybillSheet.tsx](file:///C:/Users/CityLap/.gemini/antigravity/scratch/tashkel-desin-v11/tashkel-desin-main/frontend/src/components/sales/SalesOrderWaybillSheet.tsx).
 
 ---
 

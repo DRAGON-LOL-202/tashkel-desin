@@ -2,9 +2,9 @@ import { fmtQty } from "../inventory/format";
 import type { SalesOrder } from "../../types";
 
 function formatOrderSheetDate(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
   if (!m) return iso || "—";
-  return `${Number(m[2])}/${Number(m[3])}/${m[1]}`;
+  return `${m[3]}/${m[2]}/${m[1]}`;
 }
 
 /**

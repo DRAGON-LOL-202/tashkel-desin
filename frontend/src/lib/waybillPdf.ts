@@ -26,10 +26,10 @@ export interface WaybillData {
 
 export const COMPLAINT_PHONES = "01006694969 / 01203293766";
 
-/** تنسيق التاريخ بالشكل 11/22/2026 المطابق للفاتورة المرجعية */
+/** تنسيق التاريخ بالشكل 05/12/2026 (اليوم / الشهر / السنة — الشهر في المنتصف) */
 export function formatWaybillDate(dateStr: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr.trim());
-  if (m) return `${m[2]}/${m[3]}/${m[1]}`;
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
   return dateStr || "—";
 }
 
