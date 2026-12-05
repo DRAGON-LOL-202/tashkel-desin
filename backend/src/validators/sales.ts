@@ -102,3 +102,7 @@ export const updateLineSchema = z.object({ quantity: lineQty });
 // تعديل مكوّنات بند داخل أوردر واحد (لا يمس المنتج الثابت)
 export const addOrderComponentSchema = z.object({ itemId: id, quantity: componentQty });
 export const updateOrderComponentSchema = z.object({ quantity: componentQty });
+
+export const confirmCancelOrderSchema = z.object({
+  damagedComponentIds: z.array(id).max(500, "عدد المكونات كبير جداً").optional().default([]),
+});

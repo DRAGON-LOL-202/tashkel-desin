@@ -40,6 +40,23 @@ export const salesService = {
     return orders;
   },
 
+  /** الأوردرات المعلَّمة كمرتجع أو كملغي بانتظار المراجعة والإرجاع للمخزون */
+  async listReturnsQueue(q?: string): Promise<SalesOrder[]> {
+    const { orders } = await api<{ orders: SalesOrder[] }>("/sales/returns-queue", {
+      query: q ? { q } : undefined,
+    });
+    return orders;
+  },
+
+  /** تأكيد إلغاء أوردر معلَّم بطلب إلغاء بعد التنفيذ مع إعادة المكوّنات السليمة للمخزون */
+  async confirmCancelOrder(id: string, damagedComponentIds: string[] = []): Promise<SalesOrder> {
+    const { order } = await api<{ order: SalesOrder }>(`/sales/orders/${id}/confirm-cancel`, {
+      method: "POST",
+      body: { damagedComponentIds },
+    });
+    return order;
+  },
+
   async closers(): Promise<string[]> {
     const { closers } = await api<{ closers: string[] }>("/sales/closers");
     return closers;

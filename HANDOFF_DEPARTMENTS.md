@@ -249,10 +249,10 @@
 | الفحص | الأمر | النتيجة | التفاصيل المرصودة |
 | --- | --- | --- | --- |
 | فحص أنواع Backend | `cd backend && npm run typecheck` | **PASS** | `tsc -p tsconfig.json --noEmit` — خروج برمز 0 (0 أخطاء) |
-| اختبارات Backend الكاملة | `cd backend && npm test` | **PASS** | **28 ملفاً نجح / 28**، **466 اختباراً نجح / 466** (0 فشل، 0 تخطي) في `54.37s` |
-| بناء Backend | `cd backend && npm run build` | **PASS** | `prisma generate` (234ms) + `tsc -p tsconfig.json` — خروج برمز 0 |
-| فحص Frontend Lint | `cd frontend && npm run lint` | **PASS** | `oxlint` — `0 errors` |
-| بناء Frontend | `cd frontend && npm run build` | **PASS** | `tsc -b && vite build` — اكتمل في `2.08s` |
+| اختبارات Backend الكاملة | `cd backend && npm test` | **PASS** | **28 ملفاً نجح / 28**، **467 اختباراً نجح / 467** (0 فشل، 0 تخطي) في `108.12s` |
+| بناء Backend | `cd backend && npm run build` | **PASS** | `prisma generate` (1.30s) + `tsc -p tsconfig.json` — خروج برمز 0 |
+| فحص Frontend Lint | `cd frontend && npm run lint` | **PASS** | `oxlint` — `0 errors`, `20 warnings` على 185 ملفاً |
+| بناء Frontend | `cd frontend && npm run build` | **PASS** | `tsc -b && vite build` — اكتمل في `10.94s` |
 | اختبار المتصفح الحي (E2E) | — | **NOT RUN** | لم يُشغَّل متصفح فعلي للنقر البصري |
 
 ---

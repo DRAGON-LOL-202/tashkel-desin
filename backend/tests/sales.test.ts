@@ -1032,5 +1032,82 @@ describe("sales roles: الأدوار الثلاثة المحصورة في ال�
     expect(clearProd.status).toBe(200);
     expect(clearProd.body.product.fixedPrice).toBeNull();
   });
+
+  it("صفحة «المرتجعات» (/api/sales/returns-queue) وتأكيد المرتجع أو الإلغاء بعد التنفيذ مع إعادة المخزون", async () => {
+    const pkUser = await makeUser("sales_ret_packer", "PACKER");
+    const pkTok = await login(pkUser.username);
+    const desRet = await makeUser("sales_ret_des", "DESIGNER");
+    const desRetTok = await login(desRet.username);
+
+    // إنشاء أوردرين قديمين وتنفيذهما: الأول معلَّم كمرتجع، والثاني معلَّم كملغي
+    const oRet = await mkOrder({ date: "2025-05-10", waybill: "RET-Q-1" });
+    const oCan = await mkOrder({ date: "2025-05-11", waybill: "CAN-Q-1" });
+    expect((await api(supervisor).patch(`/api/sales/orders/${oRet.id}`).send({ status: "EXECUTED" })).status).toBe(200);
+    expect((await api(supervisor).patch(`/api/sales/orders/${oCan.id}`).send({ status: "EXECUTED" })).status).toBe(200);
+
+    // تعليم الأول كمرتجع (عبر SALES_ACCOUNTANT) والثاني كملغي مباشرة في القاعدة (محاكاة مشرفة الفتيات)
+    expect((await api(flagger).patch(`/api/sales/orders/${oRet.id}`).send({ returnFlagged: true })).status).toBe(200);
+    await prisma().salesOrder.update({
+      where: { id: oCan.id },
+      data: { cancelFlagged: true, cancelFlagReason: "العميل ألغى بعد التنفيذ", cancelFlaggedAt: new Date() },
+    });
+
+    // يظهر الأوردران في قائمة المرتجعات لكل فريق الإنتاج (ADMIN/MANAGER/SALES_SUPERVISOR/SALES_EDITOR/PACKER) دون تسريب أسعار
+    for (const [label, tok, checkNoMoney] of [
+      ["MANAGER", manager, false],
+      ["SALES_SUPERVISOR", supervisor, true],
+      ["SALES_EDITOR", editor, true],
+      ["PACKER", pkTok, true],
+    ] as const) {
+      const qRes = await api(tok).get("/api/sales/returns-queue");
+      expect(qRes.status, label).toBe(200);
+      const ids = (qRes.body.orders as { id: string }[]).map((x) => x.id);
+      expect(ids, label).toEqual(expect.arrayContaining([oRet.id, oCan.id]));
+      if (checkNoMoney) assertNoMoneyLeak(qRes.body, `${label} GET /sales/returns-queue`);
+    }
+
+    // المحاسب والمصمم ممنوعان (403)
+    expect((await api(flagger).get("/api/sales/returns-queue")).status).toBe(403);
+    expect((await api(desRetTok).get("/api/sales/returns-queue")).status).toBe(403);
+
+    // الفلترة بالبحث
+    const qSearch = await api(supervisor).get("/api/sales/returns-queue?q=CAN-Q-1");
+    expect(qSearch.status).toBe(200);
+    expect((qSearch.body.orders as { id: string }[]).map((x) => x.id)).toEqual([oCan.id]);
+
+    // منفّذ الأوردرات والتعبئة لا يؤكّدان الإلغاء أو المرتجع للمخزون (403)
+    expect((await api(editor).post(`/api/sales/orders/${oCan.id}/confirm-cancel`).send({ damagedComponentIds: [] })).status).toBe(403);
+    expect((await api(pkTok).post(`/api/sales/orders/${oCan.id}/confirm-cancel`).send({ damagedComponentIds: [] })).status).toBe(403);
+
+    // تأكيد المرتجع من مشرف المبيعات يزيله من قائمة المرتجعات ويعيد المخزون
+    const wBeforeRet = await qty(watch.id);
+    const doRet = await api(supervisor).patch(`/api/sales/orders/${oRet.id}`).send({ status: "RETURNED", damagedComponentIds: [] });
+    expect(doRet.status).toBe(200);
+    expect(await qty(watch.id)).toBe(wBeforeRet + 1);
+    const qAfterRet = await api(supervisor).get("/api/sales/returns-queue");
+    expect((qAfterRet.body.orders as { id: string }[]).map((x) => x.id)).not.toContain(oRet.id);
+    expect((qAfterRet.body.orders as { id: string }[]).map((x) => x.id)).toContain(oCan.id);
+
+    // تأكيد الإلغاء بعد التنفيذ مع مكوّن تالف واحد (الوردة تالفة لا تعود؛ الساعة والعطر يعودان) ← يُسجَّل كـ ملغي ويختفي
+    const roseComp = oCan.lines[0].components.find((c: { itemId: string }) => c.itemId === rose.id)!;
+    const wBeforeCan = await qty(watch.id);
+    const pBeforeCan = await qty(perfume.id);
+    const rBeforeCan = await qty(rose.id);
+    const doCan = await api(supervisor).post(`/api/sales/orders/${oCan.id}/confirm-cancel`).send({ damagedComponentIds: [roseComp.id] });
+    expect(doCan.status).toBe(200);
+    assertNoMoneyLeak(doCan.body, "SALES_SUPERVISOR confirm-cancel");
+    expect(doCan.body.order).toMatchObject({ cancelled: true, stockDeducted: false, cancelFlagged: false, cancelReason: "العميل ألغى بعد التنفيذ" });
+    expect(await qty(watch.id)).toBe(wBeforeCan + 1);
+    expect(await qty(perfume.id)).toBe(pBeforeCan + 1);
+    expect(await qty(rose.id)).toBe(rBeforeCan);
+
+    // اختفى من شاشة المرتجعات وإعادة التأكيد مرفوضة (409)
+    const qAfterCan = await api(supervisor).get("/api/sales/returns-queue");
+    expect((qAfterCan.body.orders as { id: string }[]).map((x) => x.id)).not.toContain(oCan.id);
+    expect((await api(supervisor).post(`/api/sales/orders/${oCan.id}/confirm-cancel`).send({})).status).toBe(409);
+    // أوردر غير معلَّم بطلب إلغاء ← 409
+    const unflagged = await mkOrder({ date: "2025-05-12", waybill: "NO-CAN-1" });
+    expect((await api(supervisor).post(`/api/sales/orders/${unflagged.id}/confirm-cancel`).send({})).status).toBe(409);
+  });
 });
 

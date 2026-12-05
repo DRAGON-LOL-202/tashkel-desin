@@ -1690,6 +1690,20 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     expect((visibleToAcct.body.orders as { id: string }[]).some((x) => x.id === soA)).toBe(true);
     expect((await acctStatus(soA, "SHIPPED")).status).toBe(200);
 
+    // 6. تأكيد إلغاء oB من صفحة «المرتجعات» يعيد المخزون ويحوّل أوردر الفتاة إلى CANCELLED ولا يدخل الحسابات
+    const rqList = await api(sup).get(`/api/sales/returns-queue?q=${oB.waybill}`);
+    expect(rqList.status).toBe(200);
+    expect((rqList.body.orders as { id: string }[]).some((x) => x.id === soB)).toBe(true);
+    const confirmCan = await api(sup).post(`/api/sales/orders/${soB}/confirm-cancel`).send({ damagedComponentIds: [] });
+    expect(confirmCan.status).toBe(200);
+    expect(await stock()).toBe(beforeCancelFlagStock + 1);
+    const aoBAfter = await prisma().agentOrder.findUniqueOrThrow({ where: { id: oB.id } });
+    expect(aoBAfter.status).toBe("CANCELLED");
+    const rqAfter = await api(sup).get(`/api/sales/returns-queue?q=${oB.waybill}`);
+    expect((rqAfter.body.orders as { id: string }[]).some((x) => x.id === soB)).toBe(false);
+    const agCancelled = await api(ag1).get("/api/agent/orders?bucket=cancelled");
+    expect((agCancelled.body.orders as { id: string }[]).some((x) => x.id === oB.id)).toBe(true);
+
     // لا تسريب لتكاليف/أسعار المخزون في استجابات المشرفة
     const supCheck = await api(agSup).get(`/api/agent-supervisor/orders?from=${D_POST}&to=${D_POST}`);
     expect(JSON.stringify(supCheck.body)).not.toMatch(/unitCost|unitPrice|costTotal|profit|available/);

@@ -21,6 +21,7 @@ const LowStockPage = lazy(() => import("./pages/LowStock"));
 const WithdrawalsPage = lazy(() => import("./pages/Withdrawals"));
 const SalesPage = lazy(() => import("./pages/Sales"));
 const SalesOrdersPage = lazy(() => import("./pages/SalesOrders"));
+const SalesReturnsPage = lazy(() => import("./pages/SalesReturns"));
 const AgentOrdersPage = lazy(() => import("./pages/AgentOrders"));
 const AgentSupervisorOrdersPage = lazy(() => import("./pages/AgentSupervisorOrders"));
 const SalesFollowUpPage = lazy(() => import("./pages/SalesFollowUp"));
@@ -70,6 +71,7 @@ export default function App() {
                   <Route path="/withdrawals" element={<ProtectedRoute page="withdrawals"><WithdrawalsPage /></ProtectedRoute>} />
                   <Route path="/sales" element={<ProtectedRoute page="sales"><SalesPage /></ProtectedRoute>} />
                   <Route path="/sales-orders" element={<ProtectedRoute page="salesOrders"><SalesOrdersPage /></ProtectedRoute>} />
+                  <Route path="/sales-returns" element={<ProtectedRoute page="salesReturns"><SalesReturnsPage /></ProtectedRoute>} />
                   <Route path="/agent-orders" element={<ProtectedRoute page="agentOrders"><AgentOrdersPage /></ProtectedRoute>} />
                   <Route path="/agent-supervisor" element={<ProtectedRoute page="agentSupervisor"><AgentSupervisorOrdersPage key="post_production" mode="post_production" /></ProtectedRoute>} />
                   <Route path="/agent-supervisor/postponed" element={<ProtectedRoute page="agentSupervisorPostponed"><AgentSupervisorOrdersPage key="postponed" mode="postponed" /></ProtectedRoute>} />

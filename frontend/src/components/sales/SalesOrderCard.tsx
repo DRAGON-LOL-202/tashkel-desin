@@ -257,7 +257,7 @@ export function SalesOrderCard({ order, index, showDate, products, closers, onPa
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-problem/50 bg-problem/10 px-3 py-1.5 text-xs text-problem" role="status">
           <span className="flex items-center gap-2 font-semibold">
             <AlertTriangle size={14} className="shrink-0" />
-            طلب إلغاء بعد التنفيذ من مشرفة الفتيات{order.cancelFlagReason ? ` — السبب: ${order.cancelFlagReason}` : ""} (راجعه وسجّله «مرتجع» لاسترداد المخزون).
+            طلب إلغاء بعد التنفيذ من مشرفة الفتيات{order.cancelFlagReason ? ` — السبب: ${order.cancelFlagReason}` : ""} (راجعه وأكّد الإلغاء من صفحة «المرتجعات» لاسترداد المخزون).
           </span>
           {canChangeStatus && (
             <button

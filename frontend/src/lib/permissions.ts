@@ -12,6 +12,7 @@ export type AppPage =
   | "withdrawals"
   | "sales"
   | "salesOrders"
+  | "salesReturns"
   | "manageUsers"
   | "profile"
   | "notifications"
@@ -39,6 +40,7 @@ const STAFF_PAGES: AppPage[] = [
   "withdrawals",
   "sales",
   "salesOrders",
+  "salesReturns",
   "salesFollowUp",
   "agentSupervisor",
   "agentSupervisorPostponed",
@@ -50,8 +52,9 @@ const STAFF_PAGES: AppPage[] = [
 ];
 // المصمم: صفحات المهام تأتي من الكرت المحدد له (showTaskCard / showProductionCard)، لا من الدور وحده
 const DESIGNER_BASE: AppPage[] = ["notifications", "feedback", "profile"];
-// تعبئة ومشغل: السحب وصفحتهما فقط (الباكند يفرض ذلك بقائمة بيضاء؛ هذا للعرض فقط)
-const RESTRICTED_PAGES: AppPage[] = ["withdrawals", "profile"];
+// تعبئة: السحب والمرتجعات وصفحته. مشغل: السحب وصفحته فقط (الباكند يفرض ذلك بقائمة بيضاء؛ هذا للعرض فقط)
+const PACKER_PAGES: AppPage[] = ["withdrawals", "salesReturns", "profile"];
+const OPERATOR_PAGES: AppPage[] = ["withdrawals", "profile"];
 // أدوار المبيعات الإلكترونية المحصورة
 // المحاسب (كان مراجع المرتجعات): يحتفظ بصفحة أوردرات المبيعات القديمة ويضاف له المتابعة والحسابات
 const SALES_ACCOUNTANT_PAGES: AppPage[] = ["salesFollowUp", "agentAccounts", "generalAccounts", "salesOrders", "profile"];
@@ -59,9 +62,9 @@ const SALES_ACCOUNTANT_PAGES: AppPage[] = ["salesFollowUp", "agentAccounts", "ge
 const SALES_AGENT_PAGES: AppPage[] = ["agentOrders", "profile"];
 // مشرف الفتيات: متابعة ما بعد التنفيذ والإرسال للمحاسب + التأجيلات + الأوردرات غير المصدَّرة وصفحته فقط
 const SALES_AGENT_SUPERVISOR_PAGES: AppPage[] = ["agentSupervisor", "agentSupervisorPostponed", "agentSupervisorDrafts", "profile"];
-// منفّذ الأوردرات ومشرف المبيعات: يضاف لهما السحب من المخزون
-const SALES_EDITOR_PAGES: AppPage[] = ["salesOrders", "withdrawals", "profile"];
-const SALES_SUPERVISOR_PAGES: AppPage[] = ["salesOrders", "inventory", "withdrawals", "profile"];
+// منفّذ الأوردرات ومشرف المبيعات: يضاف لهما السحب من المخزون والمرتجعات
+const SALES_EDITOR_PAGES: AppPage[] = ["salesOrders", "salesReturns", "withdrawals", "profile"];
+const SALES_SUPERVISOR_PAGES: AppPage[] = ["salesOrders", "salesReturns", "inventory", "withdrawals", "profile"];
 
 export const isRestrictedRole = (role: UserRole) => role === "packer" || role === "operator";
 export const isSalesRole = (role: UserRole) =>
@@ -90,8 +93,9 @@ function basePagesFor(user: AccessSubject): AppPage[] {
     case "manager":
       return STAFF_PAGES;
     case "packer":
+      return PACKER_PAGES;
     case "operator":
-      return RESTRICTED_PAGES;
+      return OPERATOR_PAGES;
     case "sales_accountant":
       return SALES_ACCOUNTANT_PAGES;
     case "sales_agent":

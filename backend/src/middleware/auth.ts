@@ -63,7 +63,7 @@ export const restrictedRoleGate = asyncHandler(async (req: Request, _res: Respon
   req.user = user;
   // صاحب كرت (تصميم/إنتاج) من أي دور يصل أيضاً لمسارات مهامه وحضوره وإشعاراته
   const cardRoute = hasTaskCard(user) && isCardHolderRouteAllowed(req.path);
-  if (isRestrictedRole(user) && !isRestrictedRoleAllowed(req.method, req.path) && !cardRoute) return next(forbidden());
+  if (isRestrictedRole(user) && !isRestrictedRoleAllowed(user.role, req.method, req.path) && !cardRoute) return next(forbidden());
   if (isSalesRole(user) && !isSalesRoleAllowed(user.role, req.method, req.path, req.body) && !cardRoute) return next(forbidden());
   next();
 });

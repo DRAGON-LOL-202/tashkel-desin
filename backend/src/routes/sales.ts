@@ -13,6 +13,7 @@ import { lockItems, neededByItem, orderLabel, restoreOrderStock } from "../utils
 import {
   addLineSchema,
   addOrderComponentSchema,
+  confirmCancelOrderSchema,
   createOrderSchema,
   createProductSchema,
   updateLineSchema,
@@ -28,11 +29,18 @@ import { round3 } from "../validators/inventory.js";
 // - «تم التنفيذ/شحن/تم التسليم» تخصم مكونات الأوردر من المخزون مرة واحدة فقط (stockDeducted)؛
 //   والرجوع إلى «مسجل» أو «مرتجع» أو حذف الأوردر بعد الخصم يعيد الكميات للمخزون بحركة RETURN.
 // - الخصم كله أو لا شيء داخل معاملة واحدة مع قفل صفوف الأصناف مرتبة بالمعرّف (يمنع الجمود وتجاوز الرصيد).
-const requireSalesRead = requireRole("ADMIN", "MANAGER", "SALES_ACCOUNTANT", "SALES_EDITOR", "SALES_SUPERVISOR");
+const requireSalesRead = requireRole("ADMIN", "MANAGER", "SALES_ACCOUNTANT", "SALES_EDITOR", "SALES_SUPERVISOR", "PACKER");
 const requireSalesEdit = requireRole("ADMIN", "MANAGER", "SALES_EDITOR", "SALES_SUPERVISOR");
+const requireSalesStatusChange = requireRole("ADMIN", "MANAGER", "SALES_SUPERVISOR");
+const requireReturnsQueueRead = requireRole("ADMIN", "MANAGER", "SALES_SUPERVISOR", "SALES_EDITOR", "PACKER");
 
 export const salesRouter = Router();
 salesRouter.use(requireAuth, requireSalesRead, (req, _res, next) => {
+  if (req.user!.role === "PACKER") {
+    const p = req.path.length > 1 ? req.path.replace(/\/+$/, "") : req.path;
+    if (!(req.method === "GET" && p === "/returns-queue")) return next(forbidden());
+    return next();
+  }
   if (isSalesRole(req.user!) && !isSalesRouteAllowed(req.user!.role, req.method, req.path, req.body)) {
     return next(forbidden());
   }
@@ -326,6 +334,41 @@ salesRouter.get(
   })
 );
 
+// قائمة الأوردرات المعلَّمة كمرتجع أو المعلَّمة كملغي (بانتظار مراجعة الإنتاج وإعادتها للمخزون)
+salesRouter.get(
+  "/returns-queue",
+  requireReturnsQueueRead,
+  asyncHandler(async (req, res) => {
+    const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 80) : "";
+    const where: Prisma.SalesOrderWhereInput = {
+      cancelledAt: null,
+      status: { not: "RETURNED" },
+      AND: [
+        { OR: [{ returnFlagged: true }, { cancelFlagged: true }] },
+        ...(q
+          ? [
+              {
+                OR: [
+                  { waybill: { contains: q, mode: "insensitive" as const } },
+                  { closerName: { contains: q, mode: "insensitive" as const } },
+                  { agentOrder: { is: { customerName: { contains: q, mode: "insensitive" as const } } } },
+                  { agentOrder: { is: { customerPhone: { contains: q, mode: "insensitive" as const } } } },
+                ],
+              },
+            ]
+          : []),
+      ],
+    };
+    const rows = await prisma().salesOrder.findMany({
+      where,
+      include: salesOrderInclude,
+      orderBy: [{ updatedAt: "desc" }, { date: "desc" }, { id: "desc" }],
+      take: 500,
+    });
+    res.json({ orders: rows.map((o) => serializeOrderForUser(req, o)) });
+  })
+);
+
 // أسماء المقفلين السابقة (لاقتراحها عند الكتابة)
 salesRouter.get(
   "/closers",
@@ -539,6 +582,86 @@ salesRouter.patch(
       const fresh = await tx.salesOrder.findUniqueOrThrow({ where: { id: existing.id }, include: salesOrderInclude });
       return { order: fresh, transitions: moved };
     }).catch(mapWaybillViolation);
+    await handleLowStockTransition(transitions);
+    res.json({ order: serializeOrderForUser(req, order) });
+  })
+);
+
+// تأكيد إلغاء أوردر معلَّم بطلب إلغاء بعد التنفيذ: يعيد المكونات السليمة للمخزون ويسجّل الأوردر كـ «ملغي» ليختفي من شاشة المرتجعات
+salesRouter.post(
+  "/orders/:id/confirm-cancel",
+  requireSalesStatusChange,
+  asyncHandler(async (req, res) => {
+    const body = confirmCancelOrderSchema.parse(req.body ?? {});
+    const existing = await getOrder(req.params.id);
+    const { order, transitions } = await prisma().$transaction(async (tx) => {
+      await lockOrder(tx, existing.id);
+      const cur = await tx.salesOrder.findUniqueOrThrow({ where: { id: existing.id }, include: salesOrderInclude });
+      if (cur.cancelledAt) throw conflict("هذا الأوردر ملغي بالفعل");
+      if (cur.status === "RETURNED") throw conflict("الأوردر مسجل كمرتجع بالفعل");
+      if (!cur.cancelFlagged) throw conflict("هذا الأوردر غير معلَّم بطلب إلغاء");
+
+      const damaged = new Set(body.damagedComponentIds);
+      if (damaged.size > 0) {
+        const own = new Set(cur.lines.flatMap((l) => l.components.map((c) => c.id)));
+        if ([...damaged].some((id) => !own.has(id))) throw badRequest("أحد المكونات التالفة لا يخص هذا الأوردر");
+        if (!cur.stockDeducted) throw badRequest("تحديد التالف متاح عند إلغاء أوردر تم تنفيذه فقط");
+      }
+
+      const moved = cur.stockDeducted
+        ? await restoreOrderStock(tx, cur, req.user!.id, "إلغاء أوردر بعد التنفيذ", false, damaged)
+        : [];
+      if (damaged.size > 0) {
+        await tx.salesOrderComponent.updateMany({ where: { id: { in: [...damaged] }, line: { orderId: cur.id } }, data: { damaged: true } });
+      }
+
+      const now = new Date();
+      const reason = cur.cancelFlagReason?.trim() || "إلغاء بعد التنفيذ (تمت مراجعته في الإنتاج)";
+      await tx.salesOrder.update({
+        where: { id: cur.id },
+        data: {
+          stockDeducted: false,
+          cancelledAt: now,
+          cancelReason: reason,
+          cancelledById: req.user!.id,
+          cancelFlagged: false,
+          cancelFlagReason: null,
+          cancelFlaggedAt: null,
+          cancelFlaggedById: null,
+          returnFlagged: false,
+          returnFlaggedAt: null,
+          editFlagged: false,
+          editNote: null,
+          editFlaggedAt: null,
+          editFlaggedById: null,
+          postponedTo: null,
+          postponedAt: null,
+          postponedById: null,
+        },
+      });
+      const linkedAgent = await tx.agentOrder.findFirst({ where: { salesOrderId: cur.id }, select: { id: true } });
+      if (linkedAgent) {
+        await tx.$queryRaw`SELECT "id" FROM "AgentOrder" WHERE "id" = ${linkedAgent.id} FOR UPDATE`;
+        await tx.agentOrder.update({
+          where: { id: linkedAgent.id },
+          data: {
+            status: "CANCELLED",
+            cancelledAt: now,
+            cancelReason: reason,
+            cancelledById: req.user!.id,
+            postponedTo: null,
+            postponedAt: null,
+            postponedById: null,
+          },
+        });
+      }
+      await tx.salesOrderStatusLog.create({
+        data: { orderId: cur.id, event: "CANCEL", fromValue: cur.status, toValue: reason.slice(0, 200), byId: req.user!.id },
+      });
+
+      const fresh = await tx.salesOrder.findUniqueOrThrow({ where: { id: cur.id }, include: salesOrderInclude });
+      return { order: fresh, transitions: moved };
+    });
     await handleLowStockTransition(transitions);
     res.json({ order: serializeOrderForUser(req, order) });
   })

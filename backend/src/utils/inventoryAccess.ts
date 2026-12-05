@@ -36,11 +36,12 @@ export function isWithdrawOnlyAllowed(method: string, path: string): boolean {
 }
 
 /** القائمة البيضاء الكاملة للدورين المقيَّدين على مستوى /api (نسبي لـ /api). */
-export function isRestrictedRoleAllowed(method: string, path: string): boolean {
+export function isRestrictedRoleAllowed(role: Role, method: string, path: string): boolean {
   const p = path.length > 1 ? path.replace(/\/+$/, "") : path;
   if (method === "GET" && (p === "/auth/me" || p === "/sync" || p === "/sync/stream")) return true;
   if (method === "POST" && (p === "/auth/logout" || p === "/auth/login")) return true;
   if (method === "PATCH" && p === "/users/me") return true;
+  if (role === "PACKER" && method === "GET" && p === "/sales/returns-queue") return true;
   if (p === "/inventory" || p.startsWith("/inventory/")) return isWithdrawOnlyAllowed(method, p.slice("/inventory".length) || "/");
   return false;
 }
@@ -68,8 +69,9 @@ export function isSalesRouteAllowed(role: Role, method: string, path: string, bo
   }
 
   if (role === "SALES_EDITOR" || role === "SALES_SUPERVISOR") {
-    if (method === "GET" && (p === "/products" || p === "/orders" || p === "/closers")) return true;
+    if (method === "GET" && (p === "/products" || p === "/orders" || p === "/closers" || p === "/returns-queue")) return true;
     if (method === "POST" && (p === "/products" || p === "/orders")) return true;
+    if (role === "SALES_SUPERVISOR" && method === "POST" && /^\/orders\/[^/]+\/confirm-cancel$/.test(p)) return true;
     // تعديل/إيقاف/حذف المنتج الثابت
     if ((method === "PATCH" || method === "DELETE") && /^\/products\/[^/]+$/.test(p)) return true;
     if (method === "PATCH" && /^\/orders\/[^/]+$/.test(p)) {

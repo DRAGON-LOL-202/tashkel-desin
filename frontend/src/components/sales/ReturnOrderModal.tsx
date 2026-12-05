@@ -13,11 +13,13 @@ interface ReturnOrderModalProps {
   onConfirm: (damagedComponentIds: string[]) => Promise<boolean>;
   /** صفحة الأوردرات: بدون تكلفة التالف */
   hideMoney?: boolean;
+  /** "return" لتأكيد المرتجع، و"cancel" لتأكيد الإلغاء بعد التنفيذ وإعادة المخزون */
+  mode?: "return" | "cancel";
 }
 
-// مرتجع أوردر: تظهر محتويات الأوردر ويضغط المستخدم على أي مكوّن تالف.
-// التالف لا يعود للمخزون ويُحسب في إجمالي التالف لليوم؛ الباقي يعود للمخزون.
-export function ReturnOrderModal({ open, onClose, order, onConfirm, hideMoney }: ReturnOrderModalProps) {
+// مرتجع / إلغاء أوردر بعد التنفيذ: تظهر محتويات الأوردر ويضغط المستخدم على أي مكوّن تالف.
+// التالف لا يعود للمخزون؛ الباقي يعود للمخزون تلقائياً.
+export function ReturnOrderModal({ open, onClose, order, onConfirm, hideMoney, mode = "return" }: ReturnOrderModalProps) {
   const [damaged, setDamaged] = useState<Set<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
 
@@ -50,8 +52,19 @@ export function ReturnOrderModal({ open, onClose, order, onConfirm, hideMoney }:
     if (ok) onClose();
   };
 
+  const isCancel = mode === "cancel";
   return (
-    <Modal open={open} onClose={onClose} title="مرتجع الأوردر" description="اضغط على أي مكوّن تالف؛ التالف لا يعود للمخزون ويُحسب ضمن تالف اليوم، والباقي يعود تلقائياً" size="lg">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={isCancel ? "تأكيد إلغاء الأوردر وإعادة المخزون" : "مرتجع الأوردر"}
+      description={
+        isCancel
+          ? "اضغط على أي مكوّن تالف؛ التالف لا يعود للمخزون، والباقي يعود تلقائياً ويُسجَّل الأوردر كملغي"
+          : "اضغط على أي مكوّن تالف؛ التالف لا يعود للمخزون ويُحسب ضمن تالف اليوم، والباقي يعود تلقائياً"
+      }
+      size="lg"
+    >
       <ul className="mb-4 flex flex-col gap-3">
         {order.lines.map((line) => (
           <li key={line.id} className="rounded-control border border-border/60 p-3">
@@ -103,8 +116,16 @@ export function ReturnOrderModal({ open, onClose, order, onConfirm, hideMoney }:
         <Button type="button" variant="secondary" onClick={onClose}>
           إلغاء
         </Button>
-        <Button type="button" onClick={() => void submit()} disabled={saving}>
-          {saving ? "جارٍ الحفظ..." : damaged.size > 0 ? `تأكيد المرتجع (${damaged.size} تالف)` : "تأكيد المرتجع (بدون تالف)"}
+        <Button type="button" variant={isCancel ? "danger" : "primary"} onClick={() => void submit()} disabled={saving}>
+          {saving
+            ? "جارٍ الحفظ..."
+            : isCancel
+              ? damaged.size > 0
+                ? `تأكيد الإلغاء (${damaged.size} تالف)`
+                : "تأكيد الإلغاء وإعادة للمخزون"
+              : damaged.size > 0
+                ? `تأكيد المرتجع (${damaged.size} تالف)`
+                : "تأكيد المرتجع (بدون تالف)"}
         </Button>
       </div>
     </Modal>

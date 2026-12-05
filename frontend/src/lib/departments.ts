@@ -12,6 +12,7 @@ import {
   MessageSquare,
   PackageMinus,
   Palette,
+  RotateCcw,
   Send,
   ShoppingBag,
   Target,
@@ -72,6 +73,7 @@ export const DEPARTMENTS: readonly DepartmentConfig[] = [
       { to: "/withdrawals", label: "السحب", icon: PackageMinus, page: "withdrawals" },
       { to: "/sales", label: "مبيعات إلكترونية", icon: ShoppingBag, page: "sales" },
       { to: "/sales-orders", label: "أوردرات مبيعات إلكترونية", icon: ClipboardList, page: "salesOrders" },
+      { to: "/sales-returns", label: "المرتجعات", icon: RotateCcw, page: "salesReturns" },
     ],
   },
   {

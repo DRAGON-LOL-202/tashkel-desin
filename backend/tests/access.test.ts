@@ -79,6 +79,14 @@ describe("تعبئة/مشغل: القائمة البيضاء", () => {
       for (const url of ["/api/auth/me", "/api/sync", "/api/inventory", "/api/inventory/categories", "/api/inventory/withdrawals"]) {
         expect((await api(getToken()).get(url)).status, url).toBe(200);
       }
+      if (who === "تعبئة") {
+        const rq = await api(getToken()).get("/api/sales/returns-queue");
+        expect(rq.status).toBe(200);
+        expect(JSON.stringify(rq.body)).not.toMatch(/unitPrice|sellPrice|costTotal|profit|unitCost|unitSell/);
+        expect((await api(getToken()).post("/api/sales/orders/fake/confirm-cancel").send({})).status).toBe(403);
+      } else {
+        expect((await api(getToken()).get("/api/sales/returns-queue")).status).toBe(403);
+      }
       expect((await api(getToken()).patch("/api/users/me").send({ name: "اسم جديد" })).status).toBe(200);
       // تسجيل الخروج يُبطل التوكن القديم فعلياً، ثم نعيد الدخول لباقي اختبارات الملف
       const oldToken = getToken();
