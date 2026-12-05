@@ -73,6 +73,13 @@ export interface AgentOrder {
   /** حالة أوردر المبيعات المرتبط بعد التصدير */
   salesStatus: SalesOrderStatus | null;
   returnFlagged: boolean;
+  sentToAccountantAt?: string | null;
+  editFlagged?: boolean;
+  editNote?: string | null;
+  editFlaggedAt?: string | null;
+  cancelFlagged?: boolean;
+  cancelFlagReason?: string | null;
+  cancelFlaggedAt?: string | null;
   exportedAt: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
@@ -116,6 +123,12 @@ export interface AgentSummary {
 export interface ExportResult {
   id: string;
   result: "EXPORTED" | "ALREADY_EXPORTED" | "CANCELLED" | "ERROR";
+  message?: string;
+}
+
+export interface SendToAccountantResult {
+  id: string;
+  result: "SENT" | "ALREADY_SENT" | "ERROR";
   message?: string;
 }
 
@@ -293,6 +306,10 @@ export interface SupervisorStatusCounts {
   POSTPONED: number;
   EXPORTED: number;
   CANCELLED: number;
+  READY: number;
+  IN_PRODUCTION: number;
+  FLAGGED: number;
+  SENT: number;
 }
 
 export interface SupervisorOrdersList {

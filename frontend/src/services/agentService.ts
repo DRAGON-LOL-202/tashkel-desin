@@ -104,6 +104,10 @@ export const agentService = {
     });
     return order;
   },
+
+  async exportOrders(ids: string[]): Promise<{ results: ExportResult[]; orders: AgentOrder[] }> {
+    return api("/agent/orders/export", { method: "POST", body: { ids, confirm: true } });
+  },
 };
 
 // مشرف الفتيات (SALES_AGENT_SUPERVISOR) والإدارة: تجميع وتصدير أوردرات الفتيات للإنتاج
@@ -159,6 +163,37 @@ export const agentSupervisorService = {
     const { order } = await api<{ order: SupervisorAgentOrder }>(`/agent-supervisor/orders/${id}/postpone`, {
       method: "POST",
       body: { postponedTo },
+    });
+    return order;
+  },
+
+  async sendToAccountant(ids: string[]): Promise<{
+    results: { id: string; result: "SENT" | "ALREADY_SENT" | "ERROR"; message?: string }[];
+    orders: SupervisorAgentOrder[];
+  }> {
+    return api("/agent-supervisor/orders/send-to-accountant", { method: "POST", body: { ids, confirm: true } });
+  },
+
+  async setEditFlag(id: string, flagged: boolean, note?: string): Promise<SupervisorAgentOrder> {
+    const { order } = await api<{ order: SupervisorAgentOrder }>(`/agent-supervisor/orders/${id}/edit-flag`, {
+      method: "PATCH",
+      body: flagged ? { flagged, note } : { flagged },
+    });
+    return order;
+  },
+
+  async setReturnFlag(id: string, flagged: boolean): Promise<SupervisorAgentOrder> {
+    const { order } = await api<{ order: SupervisorAgentOrder }>(`/agent-supervisor/orders/${id}/return-flag`, {
+      method: "PATCH",
+      body: { flagged },
+    });
+    return order;
+  },
+
+  async setCancelFlag(id: string, flagged: boolean, reason?: string): Promise<SupervisorAgentOrder> {
+    const { order } = await api<{ order: SupervisorAgentOrder }>(`/agent-supervisor/orders/${id}/cancel-flag`, {
+      method: "PATCH",
+      body: flagged ? { flagged, reason } : { flagged },
     });
     return order;
   },

@@ -17,6 +17,8 @@ export type AppPage =
   | "notifications"
   | "agentOrders"
   | "agentSupervisor"
+  | "agentSupervisorPostponed"
+  | "agentSupervisorDrafts"
   | "salesFollowUp"
   | "agentAccounts"
   | "generalAccounts";
@@ -39,6 +41,8 @@ const STAFF_PAGES: AppPage[] = [
   "salesOrders",
   "salesFollowUp",
   "agentSupervisor",
+  "agentSupervisorPostponed",
+  "agentSupervisorDrafts",
   "agentAccounts",
   "generalAccounts",
   "manageUsers",
@@ -53,8 +57,8 @@ const RESTRICTED_PAGES: AppPage[] = ["withdrawals", "profile"];
 const SALES_ACCOUNTANT_PAGES: AppPage[] = ["salesFollowUp", "agentAccounts", "generalAccounts", "salesOrders", "profile"];
 // الفتاة: مساحتها فقط (أوردراتي + لوحتها)
 const SALES_AGENT_PAGES: AppPage[] = ["agentOrders", "profile"];
-// مشرف الفتيات: تجميع وتصدير أوردرات الفتيات وصفحته فقط
-const SALES_AGENT_SUPERVISOR_PAGES: AppPage[] = ["agentSupervisor", "profile"];
+// مشرف الفتيات: متابعة ما بعد التنفيذ والإرسال للمحاسب + التأجيلات + الأوردرات غير المصدَّرة وصفحته فقط
+const SALES_AGENT_SUPERVISOR_PAGES: AppPage[] = ["agentSupervisor", "agentSupervisorPostponed", "agentSupervisorDrafts", "profile"];
 // منفّذ الأوردرات ومشرف المبيعات: يضاف لهما السحب من المخزون
 const SALES_EDITOR_PAGES: AppPage[] = ["salesOrders", "withdrawals", "profile"];
 const SALES_SUPERVISOR_PAGES: AppPage[] = ["salesOrders", "inventory", "withdrawals", "profile"];

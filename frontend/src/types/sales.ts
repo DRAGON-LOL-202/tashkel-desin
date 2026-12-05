@@ -85,6 +85,13 @@ export interface SalesOrder {
   /** الشركة علّمت الأوردر «مرتجع» ليراجعه الموظف ويسجله (لا أثر على المخزون) */
   returnFlagged: boolean;
   returnFlaggedAt: string | null;
+  sentToAccountantAt?: string | null;
+  editFlagged?: boolean;
+  editNote?: string | null;
+  editFlaggedAt?: string | null;
+  cancelFlagged?: boolean;
+  cancelFlagReason?: string | null;
+  cancelFlaggedAt?: string | null;
   /** أوردر فتاة أُلغي بعد التصدير: يبقى ظاهراً بسبب الإلغاء ولا يقبل تعديلاً ولا تنفيذاً */
   cancelled?: boolean;
   cancelledAt?: string | null;
@@ -120,6 +127,8 @@ export interface SalesOrderPatch {
   status?: SalesOrderStatus;
   /** علامة «مرتجع» للمراجعة (لا تغيّر الحالة ولا المخزون) */
   returnFlagged?: boolean;
+  editFlagged?: boolean;
+  cancelFlagged?: boolean;
   /** مع status = RETURNED: معرّفات المكونات التالفة التي لا تعود للمخزون */
   damagedComponentIds?: string[];
 }

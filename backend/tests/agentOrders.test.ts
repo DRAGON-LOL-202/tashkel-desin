@@ -30,6 +30,7 @@ const mk = async (token: string, price = 180, extra: Record<string, unknown> = {
 const exportIds = (_token: string, ids: string[]) => api(agSup).post("/api/agent-supervisor/orders/export").send({ ids, confirm: true });
 const salesOrderOf = async (agentOrderId: string) => (await prisma().agentOrder.findUniqueOrThrow({ where: { id: agentOrderId } })).salesOrderId!;
 const execute = (soId: string) => api(admin).patch(`/api/sales/orders/${soId}`).send({ status: "EXECUTED" });
+const sendToAcct = (ids: string[]) => api(agSup).post("/api/agent-supervisor/orders/send-to-accountant").send({ ids, confirm: true });
 const acctStatus = (soId: string, status: string) => api(acct).patch(`/api/accounting/orders/${soId}/status`).send({ status });
 
 beforeAll(async () => {
@@ -108,8 +109,10 @@ describe("العزل والصلاحيات", () => {
     expect(list.body.orders.find((o: any) => o.id === foreign.id)).toBeUndefined();
     expect((await api(ag1).patch(`/api/agent/orders/${foreign.id}`).send({ notes: "x" })).status).toBe(404);
     expect((await api(ag1).delete(`/api/agent/orders/${foreign.id}`)).status).toBe(404);
-    // التصدير أصبح محصوراً في مشرف الفتيات (والإدارة): الفتاة تتلقى 403 حتى على أوردراتها
-    expect((await api(ag1).post("/api/agent/orders/export").send({ ids: [foreign.id], confirm: true })).status).toBe(403);
+    // الفتاة تصدّر أوردراتها فقط، وأوردر فتاة أخرى يفشل دون كشف وجوده
+    const foreignExp = await api(ag1).post("/api/agent/orders/export").send({ ids: [foreign.id], confirm: true });
+    expect(foreignExp.status).toBe(200);
+    expect(foreignExp.body.results).toEqual([{ id: foreign.id, result: "ERROR", message: "الأوردر غير موجود" }]);
     expect((await api(ag1).post("/api/agent-supervisor/orders/export").send({ ids: [foreign.id], confirm: true })).status).toBe(403);
     expect((await api(ag1).post(`/api/agent/orders/${foreign.id}/cancel`).send({ reason: "سبب", confirm: true })).status).toBe(404);
     expect((await prisma().agentOrder.findUniqueOrThrow({ where: { id: foreign.id } })).status).toBe("DRAFT");
@@ -180,6 +183,7 @@ describe("التصدير وتدفق المخزون", () => {
   it("«تم التنفيذ» يخصم مرة واحدة؛ الشحن والتسليم لا يخصمان؛ المشرف والمنفذ لا يشحنان", async () => {
     const before = await stock();
     expect((await execute(so)).status).toBe(200);
+    expect((await sendToAcct([o.id])).status).toBe(200);
     expect(await stock()).toBe(before - 1);
     for (const st of ["SHIPPED", "DELIVERED"]) {
       expect((await api(sup).patch(`/api/sales/orders/${so}`).send({ status: st })).status, `sup ${st}`).toBe(403);
@@ -206,6 +210,7 @@ describe("علامة المرتجع والإلغاء وسعر الشحن وال�
     expect((await exportIds(token, [o.id])).status).toBe(200);
     const so = await salesOrderOf(o.id);
     expect((await execute(so)).status).toBe(200);
+    expect((await sendToAcct([o.id])).status).toBe(200);
     expect((await acctStatus(so, "DELIVERED")).status).toBe(200);
     return { o, so };
   };
@@ -223,6 +228,7 @@ describe("علامة المرتجع والإلغاء وسعر الشحن وال�
     await exportIds(t, [d.id]);
     const dso = await salesOrderOf(d.id);
     await execute(dso);
+    await sendToAcct([d.id]);
     await acctStatus(dso, "SHIPPED");
     // مسودة
     await mk(t, 777);
@@ -299,12 +305,14 @@ describe("علامة المرتجع والإلغاء وسعر الشحن وال�
     expect(again.delivered).toBe(2);
   });
 
-  it("سعر الشحن: يدخله المحاسب، يُعدَّل، ويمكن مسحه، وبعد التنفيذ فقط", async () => {
+  it("سعر الشحن: يدخله المحاسب، يُعدَّل، ويمكن مسحه، وبعد التنفيذ وإرسال المشرفة فقط", async () => {
     const o = await mk(ag2, 10);
     await exportIds(ag2, [o.id]);
     const so = await salesOrderOf(o.id);
-    expect((await api(acct).put(`/api/accounting/orders/${so}/shipping`).send({ shippingPrice: 30 })).status).toBe(400); // قبل التنفيذ
+    expect((await api(acct).put(`/api/accounting/orders/${so}/shipping`).send({ shippingPrice: 30 })).status).toBe(409); // قبل الإرسال للمحاسب
     await execute(so);
+    expect((await api(acct).put(`/api/accounting/orders/${so}/shipping`).send({ shippingPrice: 30 })).status).toBe(409); // لم يُرسَل بعد
+    await sendToAcct([o.id]);
     expect((await api(acct).put(`/api/accounting/orders/${so}/shipping`).send({ shippingPrice: -5 })).status).toBe(400);
     expect((await api(acct).put(`/api/accounting/orders/${so}/shipping`).send({ shippingPrice: 30.555 })).status).toBe(400);
     const ok = await api(acct).put(`/api/accounting/orders/${so}/shipping`).send({ shippingPrice: 32.5 });
@@ -319,6 +327,7 @@ describe("علامة المرتجع والإلغاء وسعر الشحن وال�
     await exportIds(ag2, [o.id]);
     const so = await salesOrderOf(o.id);
     await execute(so);
+    await sendToAcct([o.id]);
     expect((await api(acct).patch(`/api/sales/orders/${so}`).send({ notes: "x" })).status).toBe(403);
     expect((await api(acct).patch(`/api/sales/orders/${so}`).send({ status: "RETURNED" })).status).toBe(403);
     expect((await api(acct).delete(`/api/sales/orders/${so}`)).status).toBe(403);
@@ -346,6 +355,7 @@ describe("سعر البيع محسوب تلقائياً من مكونات الأ
     expect((await exportIds(ag1, [id])).status).toBe(200);
     const so = await salesOrderOf(id);
     expect((await execute(so)).status).toBe(200);
+    expect((await sendToAcct([id])).status).toBe(200);
     // بعد التنفيذ يثبت السعر: تغيير سعر المخزون لا يغيّره عند الفتاة ولا عند المحاسب
     await api(admin).patch(`/api/inventory/${it.id}`).send({ sellPrice: 999 });
     const mine = await api(ag1).get(`/api/agent/orders?q=${r.body.order.waybill}`);
@@ -497,6 +507,7 @@ describe("تفاصيل متابعة المحاسب والبحث بالعميل/�
     expect((await exportIds(ag1, [r.body.order.id])).status).toBe(200);
     const soId = await salesOrderOf(r.body.order.id);
     expect((await execute(soId)).status).toBe(200);
+    expect((await sendToAcct([r.body.order.id])).status).toBe(200);
 
     // قراءة التفاصيل من نقطة المحاسب والبحث بالاسم والهاتف
     const byName = await api(acct).get(`/api/accounting/orders?q=${encodeURIComponent("سارة محمود")}`);
@@ -529,6 +540,7 @@ describe("تفاصيل متابعة المحاسب والبحث بالعميل/�
     expect((await exportIds(ag1, [rEmptyNotes.body.order.id])).status).toBe(200);
     const soEmptyId = await salesOrderOf(rEmptyNotes.body.order.id);
     expect((await execute(soEmptyId)).status).toBe(200);
+    expect((await sendToAcct([rEmptyNotes.body.order.id])).status).toBe(200);
     const emptyFollow = await api(acct).get("/api/accounting/orders?q=01077788899");
     expect(emptyFollow.status).toBe(200);
     const emptyRow = emptyFollow.body.orders.find((x: { id: string }) => x.id === soEmptyId);
@@ -575,6 +587,7 @@ describe("سعر كل بوكس من الفتاة + مصاريف الشحن + ا�
     expect((await exportIds(agTok, [aoId])).status).toBe(200);
     const soId = await salesOrderOf(aoId);
     expect((await execute(soId)).status).toBe(200);
+    expect((await sendToAcct([aoId])).status).toBe(200);
     expect((await acctStatus(soId, "DELIVERED")).status).toBe(200);
 
     const savedSo = await prisma().salesOrder.findUniqueOrThrow({ where: { id: soId }, include: { lines: true } });
@@ -613,6 +626,7 @@ describe("سعر كل بوكس من الفتاة + مصاريف الشحن + ا�
     const soId = await salesOrderOf(ord.id);
     const sBefore = await stock();
     expect((await execute(soId)).status).toBe(200);
+    expect((await sendToAcct([ord.id])).status).toBe(200);
     expect((await acctStatus(soId, "DELIVERED")).status).toBe(200);
     expect(await stock()).toBe(sBefore - 1);
 
@@ -734,6 +748,7 @@ describe("سعر كل بوكس من الفتاة + مصاريف الشحن + ا�
     expect((await exportIds(agTok, [o1.body.order.id])).status).toBe(200);
     const soId = await salesOrderOf(o1.body.order.id);
     expect((await execute(soId)).status).toBe(200);
+    expect((await sendToAcct([o1.body.order.id])).status).toBe(200);
     expect((await acctStatus(soId, "DELIVERED")).status).toBe(200);
 
     const savedSo = await prisma().salesOrder.findUniqueOrThrow({ where: { id: soId }, include: { lines: true } });
@@ -882,6 +897,7 @@ describe("صفحات البيع (مصدر الأوردر) وحسابات كل ص
     const soB = await salesOrderOf(ordB.body.order.id);
     expect((await execute(soA)).status).toBe(200);
     expect((await execute(soB)).status).toBe(200);
+    expect((await sendToAcct([ordA.body.order.id, ordB.body.order.id])).status).toBe(200);
     expect((await acctStatus(soA, "DELIVERED")).status).toBe(200);
     expect((await acctStatus(soB, "DELIVERED")).status).toBe(200);
 
@@ -1006,8 +1022,17 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
         `${label} POST export`
       ).toBe(403);
     }
-    // الفتاة محظورة أيضاً من /api/agent/orders/export
-    expect((await api(ag1).post("/api/agent/orders/export").send({ ids: ["x"], confirm: true })).status).toBe(403);
+    // الفتاة تصدّر أوردراتها فقط عبر /api/agent/orders/export، وتُمنع من تصدير أوردرات فتاة أخرى
+    const pages = (await api(ag1).get("/api/agent/pages")).body.pages as { id: string }[];
+    const pageOpt = pages[0] ? { salesPageId: pages[0].id } : {};
+    const selfDraft = await mk(ag1, 180, { date: D, ...pageOpt });
+    const otherDraft = await mk(ag2, 180, { date: D, ...pageOpt });
+    const selfExp = await api(ag1).post("/api/agent/orders/export").send({ ids: [selfDraft.id, otherDraft.id], confirm: true });
+    expect(selfExp.status).toBe(200);
+    expect(selfExp.body.results).toEqual([
+      { id: selfDraft.id, result: "EXPORTED" },
+      { id: otherDraft.id, result: "ERROR", message: "الأوردر غير موجود" },
+    ]);
   });
 
   it("تجميع المسودات من عدة فتيات، الفلترة، التصدير الجماعي مع حفظ هوية الفتاة والمُصدِّر، ومنع تسريب التكاليف", async () => {
@@ -1302,8 +1327,10 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
       remainingTotal: 300,
     });
 
-    // بعد التصدير ← 409، وبعد الإلغاء ← 409
+    // بعد التصدير وقبل التنفيذ ← 200 (مسموح للمشرفة مع المزامنة)، وبعد التنفيذ أو الإلغاء ← 409
     expect((await exportIds(agSup, [draft.id])).status).toBe(200);
+    expect((await api(agSup).patch(`/api/agent-supervisor/orders/${draft.id}`).send({ notes: "تعديل قبل التنفيذ" })).status).toBe(200);
+    expect((await execute(await salesOrderOf(draft.id))).status).toBe(200);
     expect((await api(agSup).patch(`/api/agent-supervisor/orders/${draft.id}`).send({ notes: "متأخر" })).status).toBe(409);
 
     const cancelledAfterExport = await mk(ag1, 180, { date: D_SUP, customerName: "سيلغى", salesPageId: activePageId });
@@ -1321,10 +1348,12 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     expect((await exportIds(agSup, [o1.id])).status).toBe(200);
     const soId = await salesOrderOf(o1.id);
 
-    // قبل التنفيذ (REGISTERED) ← 400
-    expect((await api(acct).put(`/api/accounting/orders/${soId}/deposit`).send({ extraDeposit: 70 })).status).toBe(400);
+    // قبل التنفيذ والإرسال للمحاسب ← 409
+    expect((await api(acct).put(`/api/accounting/orders/${soId}/deposit`).send({ extraDeposit: 70 })).status).toBe(409);
 
     expect((await execute(soId)).status).toBe(200);
+    expect((await api(acct).put(`/api/accounting/orders/${soId}/deposit`).send({ extraDeposit: 70 })).status).toBe(409);
+    expect((await sendToAcct([o1.id])).status).toBe(200);
     expect((await acctStatus(soId, "SHIPPED")).status).toBe(200);
     expect((await acctStatus(soId, "DELIVERED")).status).toBe(200);
 
@@ -1379,6 +1408,7 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
 
     expect((await exportIds(agSup, [oReg.id, oExec.id, oCan.id, oOtherDay.id])).status).toBe(200);
     await execute(await salesOrderOf(oExec.id));
+    await sendToAcct([oExec.id]);
     await api(acct).put(`/api/accounting/orders/${await salesOrderOf(oExec.id)}/deposit`).send({ extraDeposit: 20 });
     await api(agSup).post(`/api/agent-supervisor/orders/${oCan.id}/cancel`).send({ reason: "إلغاء ظاهر بالإكسل", confirm: true });
 
@@ -1580,5 +1610,88 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     expect((await api(ag1).post(`/api/agent/orders/${oExported.id}/postpone`).send({ postponedTo: null })).status).toBe(200);
     expect((await execute(soExpId)).status).toBe(200);
     expect((await api(ag1).post(`/api/agent/orders/${oExported.id}/postpone`).send({ postponedTo: futureIso })).status).toBe(409);
+  });
+
+  it("مسار ما بعد التنفيذ لمشرفة الفتيات: حجب المحاسب حتى الإرسال، التعديل المباشر قبل التنفيذ، ملاحظة تعديل/مرتجع/طلب إلغاء، وتأجيل المنفَّذ غير المرسَل", async () => {
+    const pagesRes = await api(ag1).get("/api/agent/pages");
+    const activePageId = pagesRes.body.pages[0].id as string;
+    const D_POST = "2027-04-01";
+    const futureIso = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+
+    // 1. الفتاة تصدر أوردراتها مباشرة وتظهر تحت IN_PRODUCTION ثم READY بعد تنفيذ الإنتاج
+    const oA = await mk(ag1, 180, { date: D_POST, customerName: "ما بعد التنفيذ 1", salesPageId: activePageId });
+    const oB = await mk(ag1, 180, { date: D_POST, customerName: "ما بعد التنفيذ 2", salesPageId: activePageId });
+    expect((await api(ag1).post("/api/agent/orders/export").send({ ids: [oA.id, oB.id], confirm: true })).status).toBe(200);
+    const soA = await salesOrderOf(oA.id);
+    const soB = await salesOrderOf(oB.id);
+
+    // مشرفة الفتيات تعدّل أوردراً مصدَّراً في مرحلة REGISTERED وتتزامن البيانات مع SalesOrder
+    const editReg = await api(agSup).patch(`/api/agent-supervisor/orders/${oA.id}`).send({ customerName: "اسم معدّل قبل التنفيذ", notes: "ملاحظة المشرفة" });
+    expect(editReg.status).toBe(200);
+    const syncedSo = await prisma().salesOrder.findUniqueOrThrow({ where: { id: soA } });
+    expect(syncedSo.notes).toContain("اسم معدّل قبل التنفيذ");
+
+    const inProdList = await api(agSup).get(`/api/agent-supervisor/orders?status=IN_PRODUCTION&from=${D_POST}&to=${D_POST}`);
+    expect((inProdList.body.orders as { id: string }[]).some((x) => x.id === oA.id)).toBe(true);
+
+    // 2. بعد التنفيذ في الإنتاج: يظل محجوباً عن المحاسب حتى ترسله مشرفة الفتيات
+    expect((await execute(soA)).status).toBe(200);
+    expect((await execute(soB)).status).toBe(200);
+
+    // تعديل مشرفة الفتيات بعد التنفيذ مرفوض (409) وتوجيه لإضافة ملاحظة تعديل
+    expect((await api(agSup).patch(`/api/agent-supervisor/orders/${oA.id}`).send({ notes: "بعد التنفيذ" })).status).toBe(409);
+
+    const hiddenFromAcct = await api(acct).get(`/api/accounting/orders?from=${D_POST}&to=${D_POST}`);
+    expect((hiddenFromAcct.body.orders as { id: string }[]).some((x) => x.id === soA)).toBe(false);
+    expect((await acctStatus(soA, "SHIPPED")).status).toBe(409);
+
+    // الأوردرات اليدوية ما زالت تصل للمحاسب مباشرة بمجرد EXECUTED
+    const man = (await api(admin).post("/api/sales/orders").send({ date: D_POST, waybill: "MAN-POST-1", lines: [{ productId: box.id, quantity: 1 }] })).body.order;
+    expect((await execute(man.id)).status).toBe(200);
+    const manFollow = await api(acct).get(`/api/accounting/orders?from=${D_POST}&to=${D_POST}`);
+    expect((manFollow.body.orders as { id: string }[]).some((x) => x.id === man.id)).toBe(true);
+
+    // 3. تعليم كـ تعديل (يظهر في شاشة الإنتاج ويدخل FLAGGED ويُزال من READY)
+    expect((await api(agSup).patch(`/api/agent-supervisor/orders/${oA.id}/edit-flag`).send({ flagged: true, note: "خ" })).status).toBe(400);
+    const flagEdit = await api(agSup).patch(`/api/agent-supervisor/orders/${oA.id}/edit-flag`).send({ flagged: true, note: "استبدال الساعة بمج مطبوع" });
+    expect(flagEdit.status).toBe(200);
+    const prodList = await api(sup).get(`/api/sales/orders?date=${D_POST}`);
+    const prodSoA = (prodList.body.orders as { id: string; editFlagged: boolean; editNote: string }[]).find((x) => x.id === soA);
+    expect(prodSoA).toMatchObject({ editFlagged: true, editNote: "استبدال الساعة بمج مطبوع" });
+
+    // مسح علامة التعديل من الإنتاج (SALES_EDITOR محظور 403، والمشرف مسموح 200)
+    expect((await api(edit).patch(`/api/sales/orders/${soA}`).send({ editFlagged: false })).status).toBe(403);
+    expect((await api(sup).patch(`/api/sales/orders/${soA}`).send({ editFlagged: false })).status).toBe(200);
+
+    // 4. تعليم كـ ملغي بعد التنفيذ (يمنع إرساله للمحاسب ولا يعيد المخزون تلقائياً)
+    const beforeCancelFlagStock = await stock();
+    const flagCancel = await api(agSup).patch(`/api/agent-supervisor/orders/${oB.id}/cancel-flag`).send({ flagged: true, reason: "العميلة لغت بعد التنفيذ" });
+    expect(flagCancel.status).toBe(200);
+    expect(await stock()).toBe(beforeCancelFlagStock);
+    const blockedSend = await sendToAcct([oB.id]);
+    expect(blockedSend.body.results[0].result).toBe("ERROR");
+
+    // تأجيل أوردر منفَّذ غير مُرسَل بواسطة المشرفة ← يظهر في تأجيلات الفتاة والمشرفة دون لمس المخزون، ثم إلغاء التأجيل وإرسال oA للمحاسب
+    expect((await api(agSup).post(`/api/agent-supervisor/orders/${oA.id}/postpone`).send({ postponedTo: futureIso })).status).toBe(200);
+    expect(await stock()).toBe(beforeCancelFlagStock);
+    const agPost = await api(ag1).get("/api/agent/orders?bucket=postponed");
+    expect((agPost.body.orders as { id: string }[]).some((x) => x.id === oA.id)).toBe(true);
+    expect((await api(agSup).post(`/api/agent-supervisor/orders/${oA.id}/postpone`).send({ postponedTo: null })).status).toBe(200);
+
+    // تعليم كمرتجع من المشرفة ومسحه
+    expect((await api(agSup).patch(`/api/agent-supervisor/orders/${oA.id}/return-flag`).send({ flagged: true })).status).toBe(200);
+    expect((await api(agSup).patch(`/api/agent-supervisor/orders/${oA.id}/return-flag`).send({ flagged: false })).status).toBe(200);
+
+    // 5. الإرسال للمحاسب بنجاح بعد استيفاء الشروط ← يظهر للمحاسب ويمكن شحنه
+    const sendRes = await sendToAcct([oA.id]);
+    expect(sendRes.status).toBe(200);
+    expect(sendRes.body.results[0].result).toBe("SENT");
+    const visibleToAcct = await api(acct).get(`/api/accounting/orders?from=${D_POST}&to=${D_POST}`);
+    expect((visibleToAcct.body.orders as { id: string }[]).some((x) => x.id === soA)).toBe(true);
+    expect((await acctStatus(soA, "SHIPPED")).status).toBe(200);
+
+    // لا تسريب لتكاليف/أسعار المخزون في استجابات المشرفة
+    const supCheck = await api(agSup).get(`/api/agent-supervisor/orders?from=${D_POST}&to=${D_POST}`);
+    expect(JSON.stringify(supCheck.body)).not.toMatch(/unitCost|unitPrice|costTotal|profit|available/);
   });
 });

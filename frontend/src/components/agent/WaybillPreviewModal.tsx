@@ -48,6 +48,11 @@ function describeLog(l: OrderLogEntry): string {
   if (l.event === "CANCEL") return `إلغاء الأوردر${l.to ? `: ${l.to}` : ""}`;
   if (l.event === "POSTPONE") return `تأجيل الأوردر حتى ${l.to ?? "—"}`;
   if (l.event === "POSTPONE_CLEAR") return `إلغاء التأجيل${l.from ? ` (كان مؤجّلاً حتى ${l.from})` : ""}`;
+  if (l.event === "SEND_TO_ACCOUNTANT") return `إرسال الأوردر إلى المحاسب من مشرفة الفتيات${l.to ? ` (بوليصة ${l.to})` : ""}`;
+  if (l.event === "EDIT_FLAG") return l.to && l.to !== "false" ? `طلب تعديل من مشرفة الفتيات: ${l.to}` : "تمت مراجعة طلب التعديل في الإنتاج";
+  if (l.event === "CANCEL_FLAG") return l.to && l.to !== "false" ? `طلب إلغاء بعد التنفيذ: ${l.to}` : "إزالة تنبيه طلب الإلغاء";
+  if (l.event === "SUPERVISOR_EDIT") return `تعديل مشرفة الفتيات على الأوردر قبل التنفيذ`;
+  if (l.event === "PRODUCTION_EDIT") return `تعديل الإنتاج بعد التنفيذ${l.to ? `: ${l.to}` : ""}`;
   return l.event;
 }
 

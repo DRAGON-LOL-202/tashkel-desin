@@ -182,6 +182,9 @@ describe("sync: تتبّع القنوات، منع الكاش، والبث ال�
     const execRes = await api(admin).patch(`/api/sales/orders/${followOrderId}`).send({ status: "EXECUTED" });
     expect(execRes.status).toBe(200);
 
+    const sendAcctRes = await api(admin).post("/api/agent-supervisor/orders/send-to-accountant").send({ ids: [agOrderRes.body.order.id], confirm: true });
+    expect(sendAcctRes.status).toBe(200);
+
     before = await getSync();
     const shipRes = await api(accountant).put(`/api/accounting/orders/${followOrderId}/shipping`).send({ shippingPrice: 65 });
     expect(shipRes.status).toBe(200);

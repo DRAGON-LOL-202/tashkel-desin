@@ -155,7 +155,7 @@ export function serializeSalesOrder(o: SalesOrderRow, opts?: { hideMoney?: boole
 
   const today = workDateOf(new Date());
   const activePostponedTo =
-    o.postponedTo && o.postponedTo > today && o.status === "REGISTERED" && !o.cancelledAt ? o.postponedTo : null;
+    o.postponedTo && o.postponedTo > today && (o.status === "REGISTERED" || o.status === "EXECUTED") && !o.cancelledAt ? o.postponedTo : null;
 
   const base = {
     id: o.id,
@@ -179,6 +179,13 @@ export function serializeSalesOrder(o: SalesOrderRow, opts?: { hideMoney?: boole
     /** الشركة علّمت الأوردر «مرتجع» ليراجعه الموظف ويسجله (لا أثر على المخزون) */
     returnFlagged: o.returnFlagged,
     returnFlaggedAt: o.returnFlaggedAt ? o.returnFlaggedAt.toISOString() : null,
+    sentToAccountantAt: o.sentToAccountantAt ? o.sentToAccountantAt.toISOString() : null,
+    editFlagged: o.editFlagged,
+    editNote: o.editNote ?? null,
+    editFlaggedAt: o.editFlaggedAt ? o.editFlaggedAt.toISOString() : null,
+    cancelFlagged: o.cancelFlagged,
+    cancelFlagReason: o.cancelFlagReason ?? null,
+    cancelFlaggedAt: o.cancelFlaggedAt ? o.cancelFlaggedAt.toISOString() : null,
     cancelled: o.cancelledAt != null,
     cancelledAt: o.cancelledAt ? o.cancelledAt.toISOString() : null,
     cancelReason: o.cancelReason ?? null,

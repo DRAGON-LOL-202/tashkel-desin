@@ -114,7 +114,7 @@ export function SalesOrderCard({ order, index, showDate, products, closers, onPa
     });
   };
 
-  const editable = canEditOrder && order.status === "REGISTERED" && !order.stockDeducted;
+  const editable = canEditOrder && ((order.status === "REGISTERED" && !order.stockDeducted) || (canChangeStatus && order.status === "EXECUTED" && order.stockDeducted));
   const activeProducts = products.filter((p) => p.isActive && p.components.length > 0);
   const shortItems = new Set(order.shortages.map((s) => s.itemId));
   const profitVal = order.profit ?? 0;
@@ -146,7 +146,7 @@ export function SalesOrderCard({ order, index, showDate, products, closers, onPa
             <PackageCheck size={14} /> خُصم من المخزون
           </span>
         )}
-        {order.postponedTo && order.status === "REGISTERED" && !cancelled && (
+        {order.postponedTo && (order.status === "REGISTERED" || order.status === "EXECUTED") && !cancelled && (
           <span className="inline-flex h-8 items-center gap-1 rounded-full border border-[#7C3AED]/40 bg-[#7C3AED]/10 px-2.5 text-xs font-semibold text-[#7C3AED]">
             مؤجَّل حتى {formatArabicDate(order.postponedTo, "d MMMM yyyy")}
           </span>
@@ -231,6 +231,44 @@ export function SalesOrderCard({ order, index, showDate, products, closers, onPa
               ? "أوردر مرتجع بانتظار المراجعة — راجعه ثم اضغط «مرتجع» في الحالات أسفل الكارت لتسجيله (لم يُعَد شيء للمخزون)."
               : "أوردر مرتجع بانتظار المراجعة (لم يُعَد شيء للمخزون)."}
           </span>
+        </div>
+      )}
+
+      {order.editFlagged && order.status !== "RETURNED" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#D97706]/50 bg-[#D97706]/10 px-3 py-1.5 text-xs text-[#B45309]" role="status">
+          <span className="flex items-center gap-2 font-semibold">
+            <Pencil size={14} className="shrink-0" />
+            طلب تعديل من مشرفة الفتيات{order.editNote ? `: ${order.editNote}` : ""}
+          </span>
+          {canChangeStatus && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void act(() => onPatch(order, { editFlagged: false }))}
+              className="rounded-full border border-[#D97706]/60 bg-background/80 px-2.5 py-0.5 text-[11px] font-bold text-[#B45309] transition-colors hover:bg-[#D97706]/20 disabled:opacity-60"
+            >
+              تم التعديل
+            </button>
+          )}
+        </div>
+      )}
+
+      {order.cancelFlagged && order.status !== "RETURNED" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-problem/50 bg-problem/10 px-3 py-1.5 text-xs text-problem" role="status">
+          <span className="flex items-center gap-2 font-semibold">
+            <AlertTriangle size={14} className="shrink-0" />
+            طلب إلغاء بعد التنفيذ من مشرفة الفتيات{order.cancelFlagReason ? ` — السبب: ${order.cancelFlagReason}` : ""} (راجعه وسجّله «مرتجع» لاسترداد المخزون).
+          </span>
+          {canChangeStatus && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void act(() => onPatch(order, { cancelFlagged: false }))}
+              className="rounded-full border border-problem/50 bg-background/80 px-2.5 py-0.5 text-[11px] font-bold text-problem transition-colors hover:bg-problem/20 disabled:opacity-60"
+            >
+              مسح التنبيه
+            </button>
+          )}
         </div>
       )}
 

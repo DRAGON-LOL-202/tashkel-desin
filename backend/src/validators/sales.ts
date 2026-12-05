@@ -85,6 +85,9 @@ export const updateOrderSchema = z
     status: z.enum(SALES_ORDER_STATUSES, { message: "حالة غير صالحة" }).optional(),
     // علامة «مرتجع» للمراجعة: لا تغيّر الحالة ولا المخزون
     returnFlagged: z.boolean({ message: "قيمة غير صالحة" }).optional(),
+    // علامتا «تعديل» و«طلب إلغاء» من مشرفة الفتيات: مسحهما متاح عند التنفيذ/المراجعة
+    editFlagged: z.boolean({ message: "قيمة غير صالحة" }).optional(),
+    cancelFlagged: z.boolean({ message: "قيمة غير صالحة" }).optional(),
     // المكونات التالفة عند المرتجع (معرّفات SalesOrderComponent): لا تعود للمخزون
     damagedComponentIds: z.array(id).max(500, "عدد المكونات كبير جداً").optional(),
   })

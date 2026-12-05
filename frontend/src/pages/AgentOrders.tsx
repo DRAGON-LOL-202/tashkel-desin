@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { Ban, CalendarClock, ChevronDown, ChevronUp, Eye, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Ban, CalendarClock, ChevronDown, ChevronUp, Eye, Pencil, Plus, Search, Send, Trash2 } from "lucide-react";
 import { AppLayout } from "../components/layout/AppLayout";
 import { Header } from "../components/header/Header";
 import { Badge } from "../components/ui/Badge";
@@ -12,7 +12,7 @@ import { PaginationBar } from "../components/ui/PaginationBar";
 import { ErrorState, LoadingState } from "../components/ui/StatusViews";
 import { useToast } from "../components/ui/ToastProvider";
 import { AgentOrderModal } from "../components/agent/AgentOrderModal";
-import { CancelModal, PostponeModal } from "../components/agent/ExportCancelModals";
+import { CancelModal, ExportModal, PostponeModal } from "../components/agent/ExportCancelModals";
 import { WaybillPreviewModal } from "../components/agent/WaybillPreviewModal";
 import { waybillFromAgentOrder } from "../lib/waybillPdf";
 import { BUCKET_LABEL, BUCKET_ORDER, agentOrderBadge } from "../components/agent/meta";
@@ -55,6 +55,8 @@ export default function AgentOrdersPage() {
   const [cancelling, setCancelling] = useState<AgentOrder | null>(null);
   const [postponing, setPostponing] = useState<AgentOrder | null>(null);
   const [deleting, setDeleting] = useState<AgentOrder | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [exportList, setExportList] = useState<AgentOrder[] | null>(null);
 
   const { show } = useToast();
   const run = useSafeAction();
@@ -82,6 +84,34 @@ export default function AgentOrdersPage() {
   }, [orders, profile]);
 
   const orderRows = orders.data.orders;
+  const exportableDrafts = useMemo(
+    () => orderRows.filter((o) => o.status === "DRAFT" && !o.isPostponed),
+    [orderRows]
+  );
+  const selectedOrders = useMemo(
+    () => exportableDrafts.filter((o) => selected.has(o.id)),
+    [exportableDrafts, selected]
+  );
+
+  const toggleSelect = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const doExport = async (targets: AgentOrder[]) => {
+    const r = await run(() => agentService.exportOrders(targets.map((o) => o.id)));
+    if (!r.ok) return;
+    const exportedCount = r.value.results.filter((x) => x.result === "EXPORTED").length;
+    const err = r.value.results.find((x) => x.result === "ERROR");
+    if (exportedCount > 0) show(`تم تصدير ${exportedCount} ${exportedCount === 1 ? "أوردر" : "أوردرات"} للإنتاج`);
+    if (err?.message) show(err.message, "error");
+    setSelected(new Set());
+    setExportList(null);
+    await refresh();
+  };
 
   const toggleBoxes = (id: string) =>
     setExpandedBoxes((prev) => {
@@ -124,7 +154,7 @@ export default function AgentOrdersPage() {
       headerSlot={(openMobileNav) => (
         <Header
           title="أوردراتي"
-          description={profile.data ? `الرقم التالي: ${profile.data.prefix * 100 + profile.data.nextSeq}` : "أدخل أوردراتك وتابع حالتها — يتم تصديرها للإنتاج عبر مشرف الفتيات"}
+          description={profile.data ? `الرقم التالي: ${profile.data.prefix * 100 + profile.data.nextSeq}` : "أدخل أوردراتك وصدّرها للإنتاج وتابع حالتها"}
           onOpenMobileNav={openMobileNav}
           action={
             <Button icon={<Plus size={16} />} onClick={() => setEditing("new")} disabled={!profile.data}>
@@ -200,6 +230,29 @@ export default function AgentOrdersPage() {
         </div>
       </div>
 
+      {exportableDrafts.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-card border border-border bg-surface px-3.5 py-2.5 text-xs">
+          <button
+            type="button"
+            onClick={() =>
+              setSelected(
+                selectedOrders.length === exportableDrafts.length
+                  ? new Set()
+                  : new Set(exportableDrafts.map((o) => o.id))
+              )
+            }
+            className="font-medium text-primary-deep hover:underline"
+          >
+            {selectedOrders.length === exportableDrafts.length ? "إلغاء تحديد الكل" : `تحديد غير المصدَّر (${exportableDrafts.length})`}
+          </button>
+          {selectedOrders.length > 0 && (
+            <Button size="sm" icon={<Send size={13} />} onClick={() => setExportList(selectedOrders)} className="ms-auto">
+              تصدير المحدد للإنتاج ({selectedOrders.length})
+            </Button>
+          )}
+        </div>
+      )}
+
       {orders.loading ? (
         <LoadingState variant="cards" />
       ) : orders.error ? (
@@ -237,6 +290,15 @@ export default function AgentOrdersPage() {
             return (
               <Card key={o.id} className="p-3.5">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  {isDraft && !o.isPostponed && (
+                    <input
+                      type="checkbox"
+                      checked={selected.has(o.id)}
+                      onChange={() => toggleSelect(o.id)}
+                      aria-label={`تحديد الأوردر ${o.waybill} للتصدير`}
+                      className="h-4 w-4 accent-primary-deep"
+                    />
+                  )}
                   <span className="text-base font-bold tabular-nums text-text">{o.waybill}</span>
                   <Badge color={badge.color}>{badge.label}</Badge>
                   {o.salesPageName && <Badge color="#2E8BC0">{o.salesPageName}</Badge>}
@@ -285,6 +347,16 @@ export default function AgentOrdersPage() {
                       مؤجَّل حتى: {formatArabicDate(o.postponedTo, "EEEE، d MMMM yyyy")}
                     </p>
                   )}
+                  {o.editFlagged && o.editNote && (
+                    <p className="text-xs font-medium text-[#D97706] sm:col-span-2">
+                      ملاحظة تعديل للإنتاج: {o.editNote}
+                    </p>
+                  )}
+                  {o.cancelFlagged && o.cancelFlagReason && (
+                    <p className="text-xs font-medium text-problem sm:col-span-2">
+                      طلب إلغاء قيد مراجعة الإنتاج: {o.cancelFlagReason}
+                    </p>
+                  )}
                   {o.status === "CANCELLED" && <p className="text-xs text-problem sm:col-span-2">سبب الإلغاء: {o.cancelReason}</p>}
                 </div>
 
@@ -318,9 +390,6 @@ export default function AgentOrdersPage() {
                 )}
 
                 <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5">
-                  {isDraft && !o.isPostponed && (
-                    <span className="me-auto text-[11px] text-muted">بانتظار التصدير عبر مشرف الفتيات</span>
-                  )}
                   {canPostpone && (
                     <Button size="sm" variant="secondary" icon={<CalendarClock size={13} />} onClick={() => setPostponing(o)}>
                       {o.isPostponed ? "تعديل التأجيل" : "تأجيل الأوردر"}
@@ -331,6 +400,11 @@ export default function AgentOrdersPage() {
                   </Button>
                   {isDraft && (
                     <>
+                      {!o.isPostponed && (
+                        <Button size="sm" icon={<Send size={13} />} onClick={() => setExportList([o])}>
+                          تصدير للإنتاج
+                        </Button>
+                      )}
                       <Button size="sm" variant="secondary" icon={<Pencil size={13} />} onClick={() => setEditing(o)}>
                         تعديل
                       </Button>
@@ -400,6 +474,7 @@ export default function AgentOrdersPage() {
           onSubmit={save}
         />
       )}
+      {exportList && <ExportModal open orders={exportList} onClose={() => setExportList(null)} onConfirm={() => doExport(exportList)} />}
       {cancelling && <CancelModal open order={cancelling} onClose={() => setCancelling(null)} onConfirm={(reason) => doCancel(cancelling, reason)} />}
       {postponing && <PostponeModal open order={postponing} onClose={() => setPostponing(null)} onConfirm={(d) => doPostpone(postponing, d)} />}
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} onConfirm={() => deleting && void doDelete(deleting)} title="حذف المسودة؟" description={deleting ? `سيُحذف الأوردر ${deleting.waybill} نهائياً قبل التصدير، ولن يُعاد استخدام رقمه.` : undefined} confirmLabel="حذف" />

@@ -89,16 +89,14 @@ describe("performance: الفهارس الجديدة والـ Pagination الخ�
     ];
     expect(new Set(agPageIds).size).toBe(5);
 
-    // 2) تصدير وتنفيذ 5 أوردرات ثم Pagination في متابعة أوردرات المبيعات
+    // 2) تصدير وتنفيذ 5 أوردرات وإرسالها للمحاسب من مشرفة الفتيات ثم Pagination في متابعة أوردرات المبيعات
     expect((await api(admin).post("/api/agent-supervisor/orders/export").send({ ids: createdIds, confirm: true })).status).toBe(200);
-    const linked = await prisma().agentOrder.findMany({ where: { id: { in: createdIds } }, select: { salesOrderId: true } });
-    for (let i = 0; i < linked.length; i += 1) {
-      const soId = linked[i].salesOrderId!;
-      expect((await api(admin).patch(`/api/sales/orders/${soId}`).send({ status: "EXECUTED" })).status).toBe(200);
-      if (i === 0) {
-        expect((await api(acct).patch(`/api/accounting/orders/${soId}/status`).send({ status: "SHIPPED" })).status).toBe(200);
-      }
+    const linked = await prisma().agentOrder.findMany({ where: { id: { in: createdIds } }, select: { id: true, salesOrderId: true } });
+    for (const l of linked) {
+      expect((await api(admin).patch(`/api/sales/orders/${l.salesOrderId!}`).send({ status: "EXECUTED" })).status).toBe(200);
     }
+    expect((await api(admin).post("/api/agent-supervisor/orders/send-to-accountant").send({ ids: createdIds, confirm: true })).status).toBe(200);
+    expect((await api(acct).patch(`/api/accounting/orders/${linked[0].salesOrderId!}/status`).send({ status: "SHIPPED" })).status).toBe(200);
 
     const f1 = await api(acct).get("/api/accounting/orders?limit=2&offset=0");
     const f2 = await api(acct).get("/api/accounting/orders?limit=2&offset=2");

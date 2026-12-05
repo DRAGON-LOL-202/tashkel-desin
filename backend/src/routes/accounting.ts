@@ -168,12 +168,21 @@ async function loadAccountingRows(where: Prisma.SalesOrderWhereInput) {
 /** الحد الأقصى للصفحة في قوائم المتابعة وتفاصيل الفتاة */
 const LIST_LIMIT = 500;
 
-// يعمل على أوردرات الفتيات المصدَّرة وعلى الأوردرات اليدوية؛ المرفوض فقط: الملغي.
+// يعمل على أوردرات الفتيات المصدَّرة والمرسلة للمحاسب (أو المشحونة/المسلَّمة/المرتجعة) وعلى الأوردرات اليدوية؛ المرفوض: الملغي أو ما لم يُرسَل من مشرفة الفتيات.
 async function lockAgentOrder(tx: Tx, id: string) {
   await tx.$queryRaw`SELECT "id" FROM "SalesOrder" WHERE "id" = ${id} FOR UPDATE`;
   const o = await tx.salesOrder.findFirst({ where: { id }, include });
   if (!o) throw notFound("الأوردر غير موجود");
   if (o.cancelledAt || (o.agentOrder && o.agentOrder.status !== "EXPORTED")) throw conflict("هذا الأوردر ملغي ولا يمكن تعديل حالته");
+  if (
+    o.source === "AGENT" &&
+    o.sentToAccountantAt === null &&
+    o.status !== "SHIPPED" &&
+    o.status !== "DELIVERED" &&
+    o.status !== "RETURNED"
+  ) {
+    throw conflict("هذا الأوردر لم يُرسَل إلى المحاسب من مشرفة الفتيات بعد");
+  }
   return o;
 }
 
@@ -185,8 +194,18 @@ accountingRouter.get(
     const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 80) : "";
     const statusQ = typeof req.query.status === "string" ? req.query.status : "";
     const salesPageQ = typeof req.query.salesPageId === "string" ? req.query.salesPageId.trim() : "";
-    // كل أوردر وصل «تم التنفيذ» فما بعد في أوردرات مبيعات إلكترونية: يدوي، أو أوردر فتاة مصدَّر غير ملغي
-    const and: Prisma.SalesOrderWhereInput[] = [{ OR: [{ agentOrder: { is: null } }, { agentOrder: { is: { status: "EXPORTED" } } }] }];
+    // الأوردرات اليدوية، أو أوردرات الفتيات المصدَّرة التي أرسلتها مشرفة الفتيات للمحاسب (أو دخلت الشحن/التسليم/المرتجع بالفعل)
+    const and: Prisma.SalesOrderWhereInput[] = [
+      { OR: [{ agentOrder: { is: null } }, { agentOrder: { is: { status: "EXPORTED" } } }] },
+      {
+        OR: [
+          { source: "MANUAL" },
+          { agentOrder: { is: null } },
+          { sentToAccountantAt: { not: null } },
+          { status: { in: ["SHIPPED", "DELIVERED", "RETURNED"] } },
+        ],
+      },
+    ];
     if (q) {
       and.push({
         OR: [

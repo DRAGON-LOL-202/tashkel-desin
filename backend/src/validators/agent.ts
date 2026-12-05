@@ -99,6 +99,29 @@ export const postponeOrderSchema = z.object({
   postponedTo: isoDate.nullable(),
 });
 
+export const sendToAccountantSchema = z.object({
+  ids: z.array(id).min(1, "اختر أوردراً واحداً على الأقل").max(100, "عدد الأوردرات كبير جداً"),
+  confirm: z.literal(true, { message: "يلزم تأكيد الإرسال للمحاسب" }),
+});
+
+export const editFlagSchema = z
+  .object({
+    flagged: z.boolean({ message: "قيمة غير صالحة" }),
+    note: z.string().trim().max(500, "ملاحظة التعديل طويلة جداً").optional(),
+  })
+  .refine((v) => !v.flagged || (typeof v.note === "string" && v.note.length >= 3), {
+    message: "ملاحظة التعديل مطلوبة (3 أحرف على الأقل)",
+  });
+
+export const cancelFlagSchema = z
+  .object({
+    flagged: z.boolean({ message: "قيمة غير صالحة" }),
+    reason: z.string().trim().max(500, "سبب طلب الإلغاء طويل جداً").optional(),
+  })
+  .refine((v) => !v.flagged || (typeof v.reason === "string" && v.reason.length >= 3), {
+    message: "سبب طلب الإلغاء مطلوب (3 أحرف على الأقل)",
+  });
+
 export const setPrefixSchema = z.object({
   prefix: z.number({ message: "Prefix يجب أن يكون رقماً" }).int("Prefix يجب أن يكون عدداً صحيحاً").min(1, "Prefix لا يقل عن 1").max(9_999_999, "Prefix كبير جداً"),
   // رقم البدء: أول رقم تسلسلي (رقم البوليصة = Prefix × 100 + رقم البدء). اختياري؛ يُضبط قبل إنشاء أي أوردر فقط

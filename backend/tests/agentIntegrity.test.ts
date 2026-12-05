@@ -19,6 +19,7 @@ const mk = async (token: string, extra: Record<string, unknown> = {}) => {
 const exportIds = (_token: string, ids: string[]) => api(agSup).post("/api/agent-supervisor/orders/export").send({ ids, confirm: true });
 const soOf = async (agentOrderId: string) => (await prisma().agentOrder.findUniqueOrThrow({ where: { id: agentOrderId } })).salesOrderId!;
 const execute = (soId: string) => api(admin).patch(`/api/sales/orders/${soId}`).send({ status: "EXECUTED" });
+const sendToAcct = (ids: string[]) => api(agSup).post("/api/agent-supervisor/orders/send-to-accountant").send({ ids, confirm: true });
 const acctStatus = (soId: string, status: string) => api(acct).patch(`/api/accounting/orders/${soId}/status`).send({ status });
 const cancel = (token: string, id: string, reason = "العميلة ألغت") => api(token).post(`/api/agent/orders/${id}/cancel`).send({ reason, confirm: true });
 const exported = async (token = ag1) => {
@@ -92,6 +93,7 @@ describe("2.1 مزامنة الإلغاء مع أوردر المبيعات ال�
   it("منع إلغاء الفتاة بعد التنفيذ/الشحن/التسليم (409)، والعودة لحالة مسجل غير مسموحة للفتاة", async () => {
     const o = await exported();
     expect((await execute(o.soId)).status).toBe(200);
+    expect((await sendToAcct([o.id])).status).toBe(200);
     expect((await cancel(ag1, o.id)).status).toBe(409);
     expect((await acctStatus(o.soId, "SHIPPED")).status).toBe(200);
     expect((await cancel(ag1, o.id)).status).toBe(409);
@@ -252,6 +254,7 @@ describe("4 دورة المخزون: قبل/بعد لكل حالة (أوردر �
     expect((await execute(soId)).status).toBe(200); // إعادة إرسال التنفيذ
     expect(await stock()).toBe(s0 - 1);
     expect(await moves("OUT")).toBe(out0 + 1);
+    expect((await sendToAcct([o.id])).status).toBe(200);
 
     expect((await acctStatus(soId, "SHIPPED")).status).toBe(200);
     expect((await acctStatus(soId, "DELIVERED")).status).toBe(200);
@@ -363,6 +366,7 @@ describe("متابعة أوردرات المبيعات: كل أوردر «تم �
     expect((await api(admin).patch(`/api/sales/orders/${o.soId}`).send({ waybill: o.waybill, notes: "ملاحظة" })).status).toBe(200);
 
     expect((await execute(o.soId)).status).toBe(200);
+    expect((await sendToAcct([o.id])).status).toBe(200);
     const f = (await followIds()).find((x) => x.id === o.soId);
     expect(f?.source).toBe("AGENT");
     expect(f?.counted).toBe(false); // مُنفَّذ فقط ولم يُسلَّم بعد
@@ -398,6 +402,7 @@ describe("متابعة أوردرات المبيعات: كل أوردر «تم �
     await exportIds(t, [o.id]);
     const so = await soOf(o.id);
     await execute(so);
+    await sendToAcct([o.id]);
     await acctStatus(so, "DELIVERED");
     // ترقية الفتاة لدور مدير
     expect((await api(admin).patch(`/api/users/${u.id}`).send({ role: "manager" })).status).toBe(200);

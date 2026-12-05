@@ -49,7 +49,7 @@ export function SalesView({ ordersOnly = false }: { ordersOnly?: boolean }) {
   const [date, setDate] = useState(todayISO());
   const [searchInput, setSearchInput] = useState("");
   const [q, setQ] = useState("");
-  const [statusFilter, setStatusFilter] = useState<SalesOrderStatus | "ALL" | "FLAGGED">("ALL");
+  const [statusFilter, setStatusFilter] = useState<SalesOrderStatus | "ALL" | "FLAGGED" | "EDIT_FLAGGED" | "CANCEL_FLAGGED">("ALL");
   const [newOrderOpen, setNewOrderOpen] = useState(false);
   const [productsOpen, setProductsOpen] = useState(false);
   const [editor, setEditor] = useState<{ editing: SalesProduct | null } | null>(null);
@@ -92,7 +92,19 @@ export function SalesView({ ordersOnly = false }: { ordersOnly?: boolean }) {
     () => (previewingOrderId ? dayOrders.find((o) => o.id === previewingOrderId) ?? null : null),
     [previewingOrderId, dayOrders]
   );
-  const visible = useMemo(() => (statusFilter === "ALL" ? dayOrders : statusFilter === "FLAGGED" ? dayOrders.filter((o) => o.returnFlagged && o.status !== "RETURNED") : dayOrders.filter((o) => o.status === statusFilter)), [dayOrders, statusFilter]);
+  const visible = useMemo(
+    () =>
+      statusFilter === "ALL"
+        ? dayOrders
+        : statusFilter === "FLAGGED"
+          ? dayOrders.filter((o) => o.returnFlagged && o.status !== "RETURNED")
+          : statusFilter === "EDIT_FLAGGED"
+            ? dayOrders.filter((o) => o.editFlagged && o.status !== "RETURNED")
+            : statusFilter === "CANCEL_FLAGGED"
+              ? dayOrders.filter((o) => o.cancelFlagged && o.status !== "RETURNED")
+              : dayOrders.filter((o) => o.status === statusFilter),
+    [dayOrders, statusFilter]
+  );
   const activeProducts = useMemo(() => products.data.filter((p) => p.isActive && p.components.length > 0), [products.data]);
   const activeItems = useMemo(() => stock.data.items.filter((i) => i.isActive), [stock.data.items]);
 
@@ -124,6 +136,8 @@ export function SalesView({ ordersOnly = false }: { ordersOnly?: boolean }) {
   }, [dayOrders]);
 
   const flaggedCount = useMemo(() => dayOrders.filter((o) => o.returnFlagged && o.status !== "RETURNED").length, [dayOrders]);
+  const editFlaggedCount = useMemo(() => dayOrders.filter((o) => o.editFlagged && o.status !== "RETURNED").length, [dayOrders]);
+  const cancelFlaggedCount = useMemo(() => dayOrders.filter((o) => o.cancelFlagged && o.status !== "RETURNED").length, [dayOrders]);
 
   const countsByStatus = useMemo(() => {
     const m = new Map<SalesOrderStatus, number>();
@@ -387,6 +401,24 @@ export function SalesView({ ordersOnly = false }: { ordersOnly?: boolean }) {
                 title="أوردرات علّمتها الشركة مرتجع وتنتظر مراجعة الموظف"
               >
                 بانتظار مراجعة المرتجع ({flaggedCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter("EDIT_FLAGGED")}
+                aria-pressed={statusFilter === "EDIT_FLAGGED"}
+                className={`task-btn !px-3 !py-1.5 !text-xs ${statusFilter === "EDIT_FLAGGED" ? "task-btn--primary" : "task-btn--secondary"}`}
+                title="أوردرات أرسلت مشرفة الفتيات ملاحظة تعديل عليها للإنتاج"
+              >
+                طلب تعديل ({editFlaggedCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter("CANCEL_FLAGGED")}
+                aria-pressed={statusFilter === "CANCEL_FLAGGED"}
+                className={`task-btn !px-3 !py-1.5 !text-xs ${statusFilter === "CANCEL_FLAGGED" ? "task-btn--primary" : "task-btn--secondary"}`}
+                title="أوردرات منفَّذة معلَّمة بطلب إلغاء بانتظار مراجعة الإنتاج"
+              >
+                طلب إلغاء ({cancelFlaggedCount})
               </button>
             </div>
             <div className="relative lg:w-72">

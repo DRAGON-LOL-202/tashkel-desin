@@ -1,5 +1,5 @@
 import { Router, type Request } from "express";
-import type { Prisma, SalesOrderStatus } from "../generated/prisma/client.ts";
+import type { Prisma, Role, SalesOrderStatus } from "../generated/prisma/client.ts";
 import { prisma } from "../db.js";
 import { isStaff, requireAdmin, requireAuth, requireRole, requireStaff } from "../middleware/auth.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
@@ -380,14 +380,22 @@ salesRouter.patch(
       const keys = Object.keys(req.body as Record<string, unknown>);
       if (keys.length !== 1 || keys[0] !== "returnFlagged") throw forbidden();
     } else if (role === "SALES_EDITOR") {
-      if (typeof req.body === "object" && req.body !== null && ("status" in req.body || "damagedComponentIds" in req.body)) {
+      if (
+        typeof req.body === "object" &&
+        req.body !== null &&
+        ("status" in req.body || "damagedComponentIds" in req.body || "editFlagged" in req.body || "cancelFlagged" in req.body)
+      ) {
         throw forbidden();
       }
     }
     const existing = await getOrder(req.params.id);
     const body = updateOrderSchema.parse(req.body);
-    // تغيير الحالة (تنفيذ/شحن/تسليم/مرتجع) مسموح للإدارة ومشرف المبيعات فقط
-    if (!isStaff(req.user!) && role !== "SALES_SUPERVISOR" && (body.status !== undefined || body.damagedComponentIds !== undefined)) {
+    // تغيير الحالة (تنفيذ/شحن/تسليم/مرتجع) ومسح علامات المراجعة مسموح للإدارة ومشرف المبيعات فقط
+    if (
+      !isStaff(req.user!) &&
+      role !== "SALES_SUPERVISOR" &&
+      (body.status !== undefined || body.damagedComponentIds !== undefined || body.editFlagged !== undefined || body.cancelFlagged !== undefined)
+    ) {
       throw forbidden();
     }
     // الشحن والتسليم صار لمحاسب المبيعات (عبر /api/accounting) والإدارة فقط؛ يُفرض هنا في الباكند لا في الواجهة وحدها
@@ -399,7 +407,19 @@ salesRouter.patch(
       await lockOrder(tx, existing.id);
       const locked = await tx.salesOrder.findUniqueOrThrow({
         where: { id: existing.id },
-        select: { status: true, stockDeducted: true, returnFlagged: true, cancelledAt: true, shippedAt: true, deliveredAt: true, agentId: true, waybill: true, postponedTo: true },
+        select: {
+          status: true,
+          stockDeducted: true,
+          returnFlagged: true,
+          editFlagged: true,
+          cancelFlagged: true,
+          cancelledAt: true,
+          shippedAt: true,
+          deliveredAt: true,
+          agentId: true,
+          waybill: true,
+          postponedTo: true,
+        },
       });
       if (locked.cancelledAt) throw conflict("هذا الأوردر ملغي ولا يمكن تعديله أو تنفيذه");
       if (body.status !== undefined) {
@@ -465,6 +485,30 @@ salesRouter.patch(
         });
       }
 
+      const nextEditFlagged =
+        body.status === "RETURNED" || body.status === "REGISTERED" || body.editFlagged === false
+          ? false
+          : body.editFlagged === true
+            ? true
+            : locked.editFlagged;
+      if (nextEditFlagged !== locked.editFlagged) {
+        await tx.salesOrderStatusLog.create({
+          data: { orderId: existing.id, event: "EDIT_FLAG", fromValue: String(locked.editFlagged), toValue: String(nextEditFlagged), byId: req.user!.id },
+        });
+      }
+
+      const nextCancelFlagged =
+        body.status === "RETURNED" || body.status === "REGISTERED" || body.cancelFlagged === false
+          ? false
+          : body.cancelFlagged === true
+            ? true
+            : locked.cancelFlagged;
+      if (nextCancelFlagged !== locked.cancelFlagged) {
+        await tx.salesOrderStatusLog.create({
+          data: { orderId: existing.id, event: "CANCEL_FLAG", fromValue: String(locked.cancelFlagged), toValue: String(nextCancelFlagged), byId: req.user!.id },
+        });
+      }
+
       await tx.salesOrder.update({
         where: { id: existing.id },
         data: {
@@ -475,6 +519,20 @@ salesRouter.patch(
           ...statusTimestamps,
           ...(nextFlagged !== locked.returnFlagged
             ? { returnFlagged: nextFlagged, returnFlaggedAt: nextFlagged ? new Date() : null }
+            : {}),
+          ...(nextEditFlagged !== locked.editFlagged
+            ? {
+                editFlagged: nextEditFlagged,
+                editFlaggedAt: nextEditFlagged ? new Date() : null,
+                ...(nextEditFlagged ? {} : { editNote: null, editFlaggedById: null }),
+              }
+            : {}),
+          ...(nextCancelFlagged !== locked.cancelFlagged
+            ? {
+                cancelFlagged: nextCancelFlagged,
+                cancelFlaggedAt: nextCancelFlagged ? new Date() : null,
+                ...(nextCancelFlagged ? {} : { cancelFlagReason: null, cancelFlaggedById: null }),
+              }
             : {}),
         },
       });
@@ -505,19 +563,147 @@ salesRouter.delete(
   })
 );
 
-// ===== بنود الأوردر (قبل التنفيذ فقط) =====
-async function withEditableOrder<T>(rawId: unknown, fn: (tx: Tx, orderId: string) => Promise<T>) {
+// ===== بنود الأوردر (قبل التنفيذ، أو في مرحلة «تم التنفيذ» لمشرف الإنتاج/الإدارة مع تسوية فرق المخزون) =====
+async function reconcileExecutedOrderStock(
+  tx: Tx,
+  beforeOrder: Awaited<ReturnType<typeof getOrder>>,
+  userId: string,
+  actionLabel: string
+): Promise<{ order: Awaited<ReturnType<typeof getOrder>>; transitions: LowStockTransition[] }> {
+  const beforeNeeds = neededByItem(beforeOrder);
+  const afterOrder = await tx.salesOrder.findUniqueOrThrow({ where: { id: beforeOrder.id }, include: salesOrderInclude });
+  const afterNeeds = neededByItem(afterOrder);
+  const ids = [...new Set([...beforeNeeds.keys(), ...afterNeeds.keys()])].sort();
+  const byId = new Map((await lockItems(tx, ids)).map((i) => [i.id, i]));
+
+  const problems: string[] = [];
+  for (const id of ids) {
+    const diffMilli = (afterNeeds.get(id) ?? 0) - (beforeNeeds.get(id) ?? 0);
+    if (diffMilli <= 0) continue;
+    const item = byId.get(id);
+    const needMore = diffMilli / 1000;
+    if (!item) problems.push("أحد مكونات الأوردر لم يعد موجوداً في المخزون");
+    else if (!item.isActive) problems.push(`«${item.name}» مؤرشف في المخزون`);
+    else if (num3(item.quantity) < needMore) {
+      problems.push(`«${item.name}»: المطلوب إضافياً ${needMore} والمتاح ${num3(item.quantity)} ${item.unit}`);
+    }
+  }
+  if (problems.length > 0) throw conflict(`لا يمكن تعديل الأوردر المنفّذ — ${problems.join(" | ")}`);
+
+  const transitions: LowStockTransition[] = [];
+  for (const id of ids) {
+    const diffMilli = (afterNeeds.get(id) ?? 0) - (beforeNeeds.get(id) ?? 0);
+    if (diffMilli === 0) continue;
+    const item = byId.get(id);
+    if (!item) continue;
+    const before = num3(item.quantity);
+    if (diffMilli > 0) {
+      const qty = diffMilli / 1000;
+      const after = round3(before - qty);
+      await tx.inventoryItem.update({ where: { id }, data: { quantity: after } });
+      await tx.inventoryMovement.create({
+        data: {
+          itemId: id,
+          type: "OUT",
+          previousBalance: before,
+          delta: -qty,
+          balanceAfter: after,
+          unitPriceSnapshot: num2(item.unitPrice),
+          reason: `تعديل إنتاج — ${orderLabel(beforeOrder)}`,
+          referenceId: `sales:${beforeOrder.id}`,
+          note: `خصم تلقائي عند تعديل أوردر منفّذ (${actionLabel})`,
+          createdById: userId,
+        },
+      });
+      transitions.push({
+        id,
+        name: item.name,
+        unit: item.unit,
+        beforeQty: before,
+        afterQty: after,
+        minQty: num3(item.minQuantity),
+        wasAlertSent: item.lowAlertSent,
+        isActive: item.isActive,
+      });
+    } else {
+      const back = -diffMilli / 1000;
+      const after = round3(before + back);
+      await tx.inventoryItem.update({ where: { id }, data: { quantity: after } });
+      await tx.inventoryMovement.create({
+        data: {
+          itemId: id,
+          type: "RETURN",
+          previousBalance: before,
+          delta: back,
+          balanceAfter: after,
+          unitPriceSnapshot: num2(item.unitPrice),
+          reason: `تعديل إنتاج — ${orderLabel(beforeOrder)}`,
+          referenceId: `sales:${beforeOrder.id}`,
+          note: `إعادة تلقائية عند تعديل أوردر منفّذ (${actionLabel})`,
+          createdById: userId,
+        },
+      });
+      transitions.push({
+        id,
+        name: item.name,
+        unit: item.unit,
+        beforeQty: before,
+        afterQty: after,
+        minQty: num3(item.minQuantity),
+        wasAlertSent: item.lowAlertSent,
+        isActive: item.isActive,
+      });
+    }
+  }
+
+  for (const line of afterOrder.lines) {
+    for (const c of line.components) {
+      if (c.unitCostSnapshot !== null && c.unitSellSnapshot !== null) continue;
+      const item = byId.get(c.itemId);
+      if (!item) continue;
+      await tx.salesOrderComponent.update({
+        where: { id: c.id },
+        data: { unitCostSnapshot: num2(item.unitPrice), unitSellSnapshot: num2(item.sellPrice) },
+      });
+    }
+  }
+
+  await tx.salesOrderStatusLog.create({
+    data: { orderId: beforeOrder.id, event: "PRODUCTION_EDIT", fromValue: null, toValue: actionLabel.slice(0, 200), byId: userId },
+  });
+
+  const refreshed = await tx.salesOrder.findUniqueOrThrow({ where: { id: beforeOrder.id }, include: salesOrderInclude });
+  return { order: refreshed, transitions };
+}
+
+async function withEditableOrder<T>(
+  rawId: unknown,
+  user: { id: string; role: Role },
+  actionLabel: string,
+  fn: (tx: Tx, orderId: string) => Promise<T>
+) {
   const existing = await getOrder(rawId);
-  return prisma().$transaction(async (tx) => {
+  const res = await prisma().$transaction(async (tx) => {
     await lockOrder(tx, existing.id);
-    const cur = await tx.salesOrder.findUniqueOrThrow({ where: { id: existing.id }, select: { status: true, stockDeducted: true, cancelledAt: true } });
+    const cur = await tx.salesOrder.findUniqueOrThrow({ where: { id: existing.id }, include: salesOrderInclude });
     if (cur.cancelledAt) throw conflict("هذا الأوردر ملغي ولا يمكن تعديله");
-    if (cur.stockDeducted || cur.status !== "REGISTERED") {
-      throw conflict("لا يمكن تعديل منتجات أوردر بعد تنفيذه. أعده إلى «مسجل» أولاً.");
+    const canEditExecuted = user.role === "ADMIN" || user.role === "MANAGER" || user.role === "SALES_SUPERVISOR";
+    if (cur.status !== "REGISTERED") {
+      if (cur.status === "EXECUTED" && cur.stockDeducted) {
+        if (!canEditExecuted) throw conflict("تعديل الأوردر المنفّذ متاح لمشرف الإنتاج والإدارة فقط");
+      } else {
+        throw conflict("لا يمكن تعديل منتجات أوردر بعد تنفيذه أو شحنه أو تسليمه.");
+      }
     }
     await fn(tx, existing.id);
-    return tx.salesOrder.findUniqueOrThrow({ where: { id: existing.id }, include: salesOrderInclude });
+    if (cur.status === "EXECUTED" && cur.stockDeducted) {
+      return reconcileExecutedOrderStock(tx, cur, user.id, actionLabel);
+    }
+    const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: existing.id }, include: salesOrderInclude });
+    return { order, transitions: [] as LowStockTransition[] };
   });
+  await handleLowStockTransition(res.transitions);
+  return res.order;
 }
 
 const compSignature = (list: { itemId: string; quantity: { toString(): string } | number }[]) =>
@@ -534,7 +720,7 @@ salesRouter.post(
     const products = await loadActiveProducts([body.productId]);
     const product = products.get(body.productId)!;
     const stdSig = compSignature(product.components);
-    const order = await withEditableOrder(req.params.id, async (tx, orderId) => {
+    const order = await withEditableOrder(req.params.id, req.user!, `إضافة منتج ${product.name}`, async (tx, orderId) => {
       const candidates = await tx.salesOrderLine.findMany({
         where: { orderId, productId: product.id },
         select: { id: true, quantity: true, components: { select: { itemId: true, quantity: true } } },
@@ -557,7 +743,7 @@ salesRouter.patch(
   asyncHandler(async (req, res) => {
     const body = updateLineSchema.parse(req.body);
     const lineId = idOf(req.params.lineId);
-    const order = await withEditableOrder(req.params.id, async (tx, orderId) => {
+    const order = await withEditableOrder(req.params.id, req.user!, `تعديل كمية منتج (${body.quantity})`, async (tx, orderId) => {
       const line = await tx.salesOrderLine.findFirst({ where: { id: lineId, orderId }, select: { id: true } });
       if (!line) throw notFound("البند غير موجود");
       await tx.salesOrderLine.update({ where: { id: line.id }, data: { quantity: body.quantity } });
@@ -571,7 +757,7 @@ salesRouter.delete(
   requireSalesEdit,
   asyncHandler(async (req, res) => {
     const lineId = idOf(req.params.lineId);
-    const order = await withEditableOrder(req.params.id, async (tx, orderId) => {
+    const order = await withEditableOrder(req.params.id, req.user!, "حذف منتج من الأوردر", async (tx, orderId) => {
       const lines = await tx.salesOrderLine.findMany({ where: { orderId }, select: { id: true } });
       if (!lines.some((l) => l.id === lineId)) throw notFound("البند غير موجود");
       if (lines.length === 1) throw badRequest("يجب أن يحتوي الأوردر على منتج واحد على الأقل. احذف الأوردر نفسه بدلاً من ذلك.");
@@ -581,7 +767,7 @@ salesRouter.delete(
   })
 );
 
-// ===== مكوّنات بند داخل أوردر واحد (قبل التنفيذ فقط) =====
+// ===== مكوّنات بند داخل أوردر واحد =====
 // المكوّنات منسوخة من المنتج الثابت، فتعديلها هنا يخص هذا الأوردر وحده ولا يغيّر المنتج ولا الأوردرات الأخرى.
 // الكمية = كمية الوحدة الواحدة من المنتج (تُضرب في عدد المنتج في البند).
 salesRouter.post(
@@ -591,7 +777,7 @@ salesRouter.post(
     const body = addOrderComponentSchema.parse(req.body);
     const lineId = idOf(req.params.lineId);
     await assertItemsUsable([{ itemId: body.itemId }]);
-    const order = await withEditableOrder(req.params.id, async (tx, orderId) => {
+    const order = await withEditableOrder(req.params.id, req.user!, "إضافة مكوّن للأوردر", async (tx, orderId) => {
       const line = await tx.salesOrderLine.findFirst({ where: { id: lineId, orderId }, select: { id: true } });
       if (!line) throw notFound("البند غير موجود");
       const same = await tx.salesOrderComponent.findFirst({ where: { lineId: line.id, itemId: body.itemId } });
@@ -616,7 +802,7 @@ salesRouter.patch(
     const body = updateOrderComponentSchema.parse(req.body);
     const lineId = idOf(req.params.lineId);
     const componentId = idOf(req.params.componentId);
-    const order = await withEditableOrder(req.params.id, async (tx, orderId) => {
+    const order = await withEditableOrder(req.params.id, req.user!, `تعديل كمية مكوّن (${body.quantity})`, async (tx, orderId) => {
       const comp = await tx.salesOrderComponent.findFirst({ where: { id: componentId, lineId, line: { orderId } }, select: { id: true } });
       if (!comp) throw notFound("المكوّن غير موجود");
       await tx.salesOrderComponent.update({ where: { id: comp.id }, data: { quantity: body.quantity } });
@@ -631,7 +817,7 @@ salesRouter.delete(
   asyncHandler(async (req, res) => {
     const lineId = idOf(req.params.lineId);
     const componentId = idOf(req.params.componentId);
-    const order = await withEditableOrder(req.params.id, async (tx, orderId) => {
+    const order = await withEditableOrder(req.params.id, req.user!, "حذف مكوّن من الأوردر", async (tx, orderId) => {
       const comps = await tx.salesOrderComponent.findMany({ where: { lineId, line: { orderId } }, select: { id: true } });
       if (!comps.some((c) => c.id === componentId)) throw notFound("المكوّن غير موجود");
       if (comps.length === 1) throw badRequest("يجب أن يحتوي المنتج على مكوّن واحد على الأقل. أزل المنتج من الأوردر بدلاً من ذلك.");

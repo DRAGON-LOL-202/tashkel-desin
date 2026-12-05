@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Ban, CalendarClock, Eye, Pencil, Phone, Send } from "lucide-react";
+import { Ban, CalendarClock, CheckCircle2, Eye, Flag, Pencil, Phone, Send } from "lucide-react";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { fmtMoney } from "../inventory/format";
@@ -11,11 +11,16 @@ import type { SupervisorAgentOrder } from "../../types";
 
 interface SupervisorOrdersTableProps {
   orders: SupervisorAgentOrder[];
+  selectionMode?: "send" | "export" | "none";
   selectedIds: Set<string>;
   onToggleSelect: (id: string) => void;
-  onToggleSelectAllDrafts: (checked: boolean) => void;
+  onToggleSelectAll: (checked: boolean) => void;
   onEditOne: (o: SupervisorAgentOrder) => void;
   onExportOne: (o: SupervisorAgentOrder) => void;
+  onSendOne: (o: SupervisorAgentOrder) => void;
+  onEditFlagOne: (o: SupervisorAgentOrder, flagged: boolean) => void;
+  onReturnFlagOne: (o: SupervisorAgentOrder, flagged: boolean) => void;
+  onCancelFlagOne: (o: SupervisorAgentOrder, flagged: boolean) => void;
   onPostponeOne: (o: SupervisorAgentOrder) => void;
   onCancelOne: (o: SupervisorAgentOrder) => void;
 }
@@ -25,38 +30,60 @@ function initialChar(name: string): string {
   return clean ? clean[0] : "؟";
 }
 
-// جدول تجميع وتصدير أوردرات الفتيات لمشرف الفتيات: يطابق شكل جدول متابعة المبيعات مع معاينة البوليصة وتصدير المسودات للإنتاج.
+export function isSupervisorSelectable(o: SupervisorAgentOrder, selectionMode: "send" | "export" | "none"): boolean {
+  if (selectionMode === "export") return o.status === "DRAFT" && !o.isPostponed;
+  if (selectionMode === "send") {
+    return (
+      o.status === "EXPORTED" &&
+      o.salesStatus === "EXECUTED" &&
+      !o.sentToAccountantAt &&
+      !o.cancelFlagged &&
+      !o.isPostponed
+    );
+  }
+  return false;
+}
+
+// جدول مشرفة الفتيات: يدعم المتابعة بعد التنفيذ والإرسال للمحاسب، التأجيلات، والأوردرات غير المصدَّرة
 export function SupervisorOrdersTable({
   orders,
+  selectionMode = "none",
   selectedIds,
   onToggleSelect,
-  onToggleSelectAllDrafts,
+  onToggleSelectAll,
   onEditOne,
   onExportOne,
+  onSendOne,
+  onEditFlagOne,
+  onReturnFlagOne,
+  onCancelFlagOne,
   onPostponeOne,
   onCancelOne,
 }: SupervisorOrdersTableProps) {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const previewOrder = previewId ? orders.find((x) => x.id === previewId) ?? null : null;
-  const drafts = orders.filter((o) => o.status === "DRAFT" && !o.isPostponed);
-  const allDraftsSelected = drafts.length > 0 && drafts.every((o) => selectedIds.has(o.id));
+  const selectable = selectionMode === "none" ? [] : orders.filter((o) => isSupervisorSelectable(o, selectionMode));
+  const allSelected = selectable.length > 0 && selectable.every((o) => selectedIds.has(o.id));
+  const showSelection = selectionMode !== "none";
 
   return (
     <>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[940px] border-collapse text-right text-sm">
+        <table className="w-full min-w-[980px] border-collapse text-right text-sm">
           <thead>
             <tr className="border-b border-border bg-primary/10 text-xs font-semibold text-muted dark:bg-[#0c2720]">
-              <th className="w-10 px-3 py-3 text-center">
-                <input
-                  type="checkbox"
-                  aria-label="تحديد كل الأوردرات غير المصدّرة المعروضة"
-                  disabled={drafts.length === 0}
-                  checked={allDraftsSelected}
-                  onChange={(e) => onToggleSelectAllDrafts(e.target.checked)}
-                  className="h-4 w-4 cursor-pointer accent-primary-deep disabled:cursor-not-allowed disabled:opacity-40"
-                />
-              </th>
+              {showSelection && (
+                <th className="w-10 px-3 py-3 text-center">
+                  <input
+                    type="checkbox"
+                    aria-label={selectionMode === "send" ? "تحديد كل الأوردرات الجاهزة للإرسال للمحاسب" : "تحديد كل الأوردرات غير المصدّرة المعروضة"}
+                    disabled={selectable.length === 0}
+                    checked={allSelected}
+                    onChange={(e) => onToggleSelectAll(e.target.checked)}
+                    className="h-4 w-4 cursor-pointer accent-primary-deep disabled:cursor-not-allowed disabled:opacity-40"
+                  />
+                </th>
+              )}
               <th className="whitespace-nowrap px-3 py-3">رقم البوليصة</th>
               <th className="whitespace-nowrap px-4 py-3">اسم العميل</th>
               <th className="whitespace-nowrap px-4 py-3">الأوردر والقيمة</th>
@@ -69,10 +96,17 @@ export function SupervisorOrdersTable({
           <tbody className="divide-y divide-border/70">
             {orders.map((o) => {
               const isDraft = o.status === "DRAFT";
+              const isRegistered = o.status === "EXPORTED" && (o.salesStatus === null || o.salesStatus === "REGISTERED");
+              const isExecuted = o.status === "EXPORTED" && o.salesStatus === "EXECUTED";
+              const isSentToAccountant = Boolean(o.sentToAccountantAt) || o.salesStatus === "SHIPPED" || o.salesStatus === "DELIVERED" || o.salesStatus === "RETURNED";
+              const canEditOrder = isDraft || isRegistered;
               const canExport = isDraft && !o.isPostponed;
-              const canCancelOrder = o.status === "EXPORTED" && (o.salesStatus === null || o.salesStatus === "REGISTERED");
-              const canPostpone = isDraft || canCancelOrder;
-              const isChecked = canExport && selectedIds.has(o.id);
+              const canSend = isExecuted && !o.sentToAccountantAt && !o.cancelFlagged && !o.isPostponed;
+              const canPostpone = isDraft || isRegistered || (isExecuted && !o.sentToAccountantAt);
+              const canFlagReturn = o.status === "EXPORTED" && o.salesStatus !== null && o.salesStatus !== "REGISTERED" && o.salesStatus !== "RETURNED";
+              const canFlagEditOrCancel = isExecuted && !o.sentToAccountantAt;
+              const canSelect = isSupervisorSelectable(o, selectionMode);
+              const isChecked = canSelect && selectedIds.has(o.id);
               const badge = agentOrderBadge(o);
               const displayCustomer = o.customerName || "—";
 
@@ -84,16 +118,18 @@ export function SupervisorOrdersTable({
                     isChecked ? "bg-primary/10 dark:bg-[#12372c]/70" : ""
                   }`}
                 >
-                  <td className="px-3 py-3 text-center align-middle">
-                    <input
-                      type="checkbox"
-                      aria-label={`تحديد بوليصة ${o.waybill || o.id}`}
-                      disabled={!canExport}
-                      checked={isChecked}
-                      onChange={() => onToggleSelect(o.id)}
-                      className="h-4 w-4 cursor-pointer accent-primary-deep disabled:cursor-not-allowed disabled:opacity-30"
-                    />
-                  </td>
+                  {showSelection && (
+                    <td className="px-3 py-3 text-center align-middle">
+                      <input
+                        type="checkbox"
+                        aria-label={`تحديد بوليصة ${o.waybill || o.id}`}
+                        disabled={!canSelect}
+                        checked={isChecked}
+                        onChange={() => onToggleSelect(o.id)}
+                        className="h-4 w-4 cursor-pointer accent-primary-deep disabled:cursor-not-allowed disabled:opacity-30"
+                      />
+                    </td>
+                  )}
 
                   <td className="whitespace-nowrap px-3 py-3 align-middle">
                     <span className="font-bold tabular-nums text-primary-deep">{o.waybill || "—"}</span>
@@ -140,9 +176,19 @@ export function SupervisorOrdersTable({
                     {formatArabicDate(o.date, "EEEE، d MMMM yyyy")}
                   </td>
 
-                  <td className="max-w-[180px] px-4 py-3 align-middle">
+                  <td className="max-w-[210px] px-4 py-3 align-middle">
                     <div className="flex flex-col items-start gap-1">
                       <Badge color={badge.color}>{badge.label}</Badge>
+                      {o.editFlagged && o.editNote && (
+                        <span className="max-w-full truncate text-[11px] font-medium text-[#D97706]" title={`تعديل: ${o.editNote}`}>
+                          تعديل: {o.editNote}
+                        </span>
+                      )}
+                      {o.cancelFlagged && o.cancelFlagReason && (
+                        <span className="max-w-full truncate text-[11px] font-medium text-problem" title={`طلب إلغاء: ${o.cancelFlagReason}`}>
+                          إلغاء: {o.cancelFlagReason}
+                        </span>
+                      )}
                       {o.status === "CANCELLED" && o.cancelReason && (
                         <span className="max-w-full truncate text-[11px] text-problem" title={o.cancelReason}>
                           {o.cancelReason}
@@ -153,7 +199,7 @@ export function SupervisorOrdersTable({
                           ألغاه: {o.cancelledByName}
                         </span>
                       )}
-                      {o.status === "EXPORTED" && o.exportedByName && (
+                      {o.status === "EXPORTED" && o.exportedByName && !isSentToAccountant && (
                         <span className="max-w-full truncate text-[11px] text-muted" title={`صدّره: ${o.exportedByName}`}>
                           بواسطة: {o.exportedByName}
                         </span>
@@ -174,7 +220,7 @@ export function SupervisorOrdersTable({
                   </td>
 
                   <td className="whitespace-nowrap px-4 py-3 align-middle">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         aria-label={`معاينة بوليصة ${o.waybill || o.id}`}
@@ -184,7 +230,18 @@ export function SupervisorOrdersTable({
                       >
                         <Eye size={15} />
                       </button>
-                      {isDraft && (
+
+                      {canSend && (
+                        <Button
+                          size="sm"
+                          icon={<CheckCircle2 size={13} />}
+                          onClick={() => onSendOne(o)}
+                        >
+                          إرسال للمحاسب
+                        </Button>
+                      )}
+
+                      {canEditOrder && (
                         <Button
                           size="sm"
                           variant="secondary"
@@ -194,6 +251,7 @@ export function SupervisorOrdersTable({
                           تعديل
                         </Button>
                       )}
+
                       {canExport && (
                         <Button
                           size="sm"
@@ -203,6 +261,40 @@ export function SupervisorOrdersTable({
                           تصدير للإنتاج
                         </Button>
                       )}
+
+                      {canFlagEditOrCancel && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          icon={<Pencil size={13} />}
+                          onClick={() => onEditFlagOne(o, !o.editFlagged)}
+                        >
+                          {o.editFlagged ? "إلغاء التعديل" : "ملاحظة تعديل"}
+                        </Button>
+                      )}
+
+                      {canFlagReturn && (
+                        <Button
+                          size="sm"
+                          variant={o.returnFlagged ? "danger" : "secondary"}
+                          icon={<Flag size={13} />}
+                          onClick={() => onReturnFlagOne(o, !o.returnFlagged)}
+                        >
+                          {o.returnFlagged ? "إلغاء المرتجع" : "مرتجع"}
+                        </Button>
+                      )}
+
+                      {canFlagEditOrCancel && (
+                        <Button
+                          size="sm"
+                          variant={o.cancelFlagged ? "secondary" : "danger"}
+                          icon={<Ban size={13} />}
+                          onClick={() => onCancelFlagOne(o, !o.cancelFlagged)}
+                        >
+                          {o.cancelFlagged ? "إلغاء طلب الإلغاء" : "تعليم كـ ملغي"}
+                        </Button>
+                      )}
+
                       {canPostpone && (
                         <Button
                           size="sm"
@@ -213,7 +305,8 @@ export function SupervisorOrdersTable({
                           {o.isPostponed ? "تعديل التأجيل" : "تأجيل"}
                         </Button>
                       )}
-                      {canCancelOrder && (
+
+                      {isRegistered && (
                         <Button
                           size="sm"
                           variant="danger"

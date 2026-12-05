@@ -560,6 +560,18 @@ model SalesOrder {
   postponedAt   DateTime?
   postponedById String?
 
+  // تسليم الأوردر للمحاسب بعد تنفيذ الإنتاج وملاحظات مشرفة البنات بعد التنفيذ (migration 0033)
+  sentToAccountantAt   DateTime?
+  sentToAccountantById String?
+  editFlagged          Boolean   @default(false)
+  editNote             String?   @db.Text
+  editFlaggedAt        DateTime?
+  editFlaggedById      String?
+  cancelFlagged        Boolean   @default(false)
+  cancelFlagReason     String?   @db.Text
+  cancelFlaggedAt      DateTime?
+  cancelFlaggedById    String?
+
   createdBy  User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
   agent      User?            @relation("SalesOrderAgent", fields: [agentId], references: [id], onDelete: Restrict)
   salesPage  SalesPage?       @relation(fields: [salesPageId], references: [id], onDelete: Restrict)
@@ -573,6 +585,7 @@ model SalesOrder {
   @@index([agentId])
   @@index([salesPageId])
   @@index([postponedTo])
+  @@index([sentToAccountantAt])
   @@index([status, date])
   @@index([agentId, date])
   @@index([createdById])

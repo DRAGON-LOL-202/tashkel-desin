@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Archive, ArchiveRestore, Check, Globe, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, Check, ChevronDown, Globe, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
@@ -162,6 +162,7 @@ function PageRow({
 // إدارة أسماء صفحات البيع (الإدارة ومشرف الفتيات): تظهر للفتيات كخيار إجباري، وتُخرج حسابات مستقلة لكل صفحة في الحسابات العامة.
 export function SalesPagesManager({ onChanged }: { onChanged?: () => void } = {}) {
   const pages = useResource<SalesPageAdminRow[]>(agentAdminService.listPages, NONE, PAGE_CHANNELS);
+  const [collapsed, setCollapsed] = useState(true);
   const [newName, setNewName] = useState("");
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<SalesPageAdminRow | null>(null);
@@ -203,46 +204,64 @@ export function SalesPagesManager({ onChanged }: { onChanged?: () => void } = {}
 
   return (
     <>
-      <Card className="mb-6 overflow-hidden">
-        <div className="border-b border-border px-3 py-2.5">
-          <h2 className="flex items-center gap-1.5 text-sm font-semibold text-text">
-            <Globe size={15} className="text-primary-deep" />
-            <span>صفحات البيع (أسماء الصفحات)</span>
-          </h2>
-          <p className="mt-0.5 text-xs text-muted">
-            تظهر هذه الصفحات كخيار إجباري للفتيات عند تسجيل كل أوردر وتُعرض كملاحظة خارج الفاتورة، مع استخراج حسابات منفردة لكل صفحة في «الحسابات العامة».
-          </p>
-        </div>
-
-        <form onSubmit={(e) => void addPage(e)} className="flex flex-wrap items-center gap-2 border-b border-border bg-background/40 px-3 py-2.5">
-          <Input
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            maxLength={80}
-            placeholder="أدخل اسم الصفحة يدوياً (مثال: بيدج التشكيل الرئيسية)..."
-            aria-label="اسم الصفحة الجديدة"
-            className="min-w-[220px] flex-1 !py-1.5 text-sm"
+      <Card className="mb-4 overflow-hidden">
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          onClick={() => setCollapsed((v) => !v)}
+          className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-start transition-colors hover:bg-background/40"
+        >
+          <div className="min-w-0">
+            <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-text">
+              <Globe size={15} className="shrink-0 text-primary-deep" />
+              <span>صفحات البيع (أسماء الصفحات)</span>
+              <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-bold tabular-nums text-primary-deep">
+                {pages.data.length}
+              </span>
+            </h2>
+            <p className="mt-0.5 text-xs text-muted">
+              اضغط لعرض أو إضافة أو تعديل صفحات البيع المختارة عند تسجيل الأوردرات.
+            </p>
+          </div>
+          <ChevronDown
+            size={17}
+            className={`shrink-0 text-muted transition-transform duration-150 ${collapsed ? "" : "rotate-180"}`}
           />
-          <Button type="submit" size="sm" icon={<Plus size={14} />} disabled={!newName.trim() || adding}>
-            {adding ? "جارٍ الإضافة..." : "إضافة صفحة"}
-          </Button>
-        </form>
+        </button>
 
-        {pages.loading ? (
-          <LoadingState />
-        ) : pages.error ? (
-          <ErrorState message={pages.error} onRetry={() => void pages.retry()} />
-        ) : pages.data.length === 0 ? (
-          <p className="px-3 py-5 text-center text-sm text-muted">لم تُضف أسماء صفحات بعد. أضف أول صفحة أعلاه لتظهر للفتيات.</p>
-        ) : (
-          pages.data.map((p) => (
-            <PageRow
-              key={`${p.id}:${p.name}:${p.isActive}`}
-              page={p}
-              onUpdated={refresh}
-              onDeleteRequest={setDeleting}
-            />
-          ))
+        {!collapsed && (
+          <div className="border-t border-border">
+            <form onSubmit={(e) => void addPage(e)} className="flex flex-wrap items-center gap-2 border-b border-border bg-background/40 px-3 py-2.5">
+              <Input
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                maxLength={80}
+                placeholder="أدخل اسم الصفحة يدوياً (مثال: بيدج التشكيل الرئيسية)..."
+                aria-label="اسم الصفحة الجديدة"
+                className="min-w-[220px] flex-1 !py-1.5 text-sm"
+              />
+              <Button type="submit" size="sm" icon={<Plus size={14} />} disabled={!newName.trim() || adding}>
+                {adding ? "جارٍ الإضافة..." : "إضافة صفحة"}
+              </Button>
+            </form>
+
+            {pages.loading ? (
+              <LoadingState />
+            ) : pages.error ? (
+              <ErrorState message={pages.error} onRetry={() => void pages.retry()} />
+            ) : pages.data.length === 0 ? (
+              <p className="px-3 py-5 text-center text-sm text-muted">لم تُضف أسماء صفحات بعد. أضف أول صفحة أعلاه لتظهر للفتيات.</p>
+            ) : (
+              pages.data.map((p) => (
+                <PageRow
+                  key={`${p.id}:${p.name}:${p.isActive}`}
+                  page={p}
+                  onUpdated={refresh}
+                  onDeleteRequest={setDeleting}
+                />
+              ))
+            )}
+          </div>
         )}
       </Card>
 

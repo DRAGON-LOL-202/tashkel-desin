@@ -249,11 +249,10 @@
 | الفحص | الأمر | النتيجة | التفاصيل المرصودة |
 | --- | --- | --- | --- |
 | فحص أنواع Backend | `cd backend && npm run typecheck` | **PASS** | `tsc -p tsconfig.json --noEmit` — خروج برمز 0 (0 أخطاء) |
-| اختبارات Backend الكاملة | `cd backend && npm test` | **PASS** | **28 ملفاً نجح / 28**، **465 اختباراً نجح / 465** (0 فشل، 0 تخطي) في `52.67s` |
-| بناء Backend | `cd backend && npm run build` | **PASS** | `prisma generate` (223ms) + `tsc -p tsconfig.json` — خروج برمز 0 |
-| اختبار قبول الإدارات والصلاحيات | `tsx verify_departments.ts` | **PASS** | طباعة `ALL_DEPARTMENTS_ACCEPTANCE_CHECKS_PASSED` (تحقق من `/workspace` و`manageUsers` لـ `admin`/`manager` فقط، إزالة `/products` من `Workspace`/`App`/`Sidebar`، عدّ الروابط `6/8/4/1`، وتغطية `sales_agent_supervisor` و`/agent-supervisor`) |
-| فحص Frontend Lint | `cd frontend && npm run lint` | **PASS** | `oxlint` — `0 errors`, `19 warnings` (على 184 ملفاً في `125ms`) |
-| بناء Frontend | `cd frontend && npm run build` | **PASS** | `tsc -b && vite build` — اكتمل في `3.46s`؛ الحزمة الرئيسية `231.27 kB` (مع تحميل `jspdf` و`html2canvas` و`AgentSupervisorOrders` كحزم منفصلة كسولة) |
+| اختبارات Backend الكاملة | `cd backend && npm test` | **PASS** | **28 ملفاً نجح / 28**، **466 اختباراً نجح / 466** (0 فشل، 0 تخطي) في `54.37s` |
+| بناء Backend | `cd backend && npm run build` | **PASS** | `prisma generate` (234ms) + `tsc -p tsconfig.json` — خروج برمز 0 |
+| فحص Frontend Lint | `cd frontend && npm run lint` | **PASS** | `oxlint` — `0 errors` |
+| بناء Frontend | `cd frontend && npm run build` | **PASS** | `tsc -b && vite build` — اكتمل في `2.08s` |
 | اختبار المتصفح الحي (E2E) | — | **NOT RUN** | لم يُشغَّل متصفح فعلي للنقر البصري |
 
 ---
@@ -270,7 +269,7 @@
    npx prisma migrate deploy
    npm run build
    ```
-   (تتضمن migrations الجديدة `0025_user_token_version` لعمود `tokenVersion`، و`0026_agent_line_price_shipping` لحقول `boxPrice` و`shippingPrice`، و`0027_performance_indexes` لفهارس الأداء، و`0028_box_fixed_price_and_item_adjust_prices` لحقول `SalesProduct.fixedPrice` و`InventoryItem.addPrice`/`removePrice`، و`0029_sales_pages` لجدول `SalesPage` وعمود `salesPageId`، و`0030_sales_agent_supervisor_role` لإضافة دور `SALES_AGENT_SUPERVISOR` وفهرس `AgentOrder_status_date_idx`، و`0031_order_deposits` لحقول `AgentOrder.deposit` و`SalesOrder.deposit`/`extraDeposit`، و`0032_order_postpone` لحقول تأجيل الأوردرات `postponedTo`/`postponedAt`/`postponedById`).
+   (تتضمن migrations الجديدة `0025_user_token_version` حتى `0032_order_postpone`، بالإضافة إلى الترحيل الجديد `0033_supervisor_post_production_workflow` الخاص بتسليم الأوردرات للمحاسب وملاحظات التعديل/طلب الإلغاء بعد التنفيذ).
 3. **بناء ونشر الواجهة**:
    ```bash
    cd frontend

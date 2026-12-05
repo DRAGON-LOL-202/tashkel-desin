@@ -219,7 +219,7 @@ describe("sales: الأوردرات والخصم من المخزون", () => {
     expect((await api(manager).patch(`/api/sales/orders/${o.id}`).send({ waybill: "DUP-2", closerName: "سارة" })).status).toBe(200);
   });
 
-  it("تعديل البنود قبل التنفيذ فقط", async () => {
+  it("تعديل البنود: مسموح لمشرف الإنتاج والإدارة حتى بعد التنفيذ (مع تسوية فرق المخزون)، وممنوع بعد الشحن ولـ SALES_EDITOR", async () => {
     const o = await mkOrder({ waybill: "W-105" });
     const add = await api(manager).post(`/api/sales/orders/${o.id}/lines`).send({ productId: bigBox.id, quantity: 2 });
     expect(add.status).toBe(201);
@@ -229,11 +229,38 @@ describe("sales: الأوردرات والخصم من المخزون", () => {
     const upd = await api(manager).patch(`/api/sales/orders/${o.id}/lines/${lineId}`).send({ quantity: 5 });
     expect(upd.body.order.costTotal).toBe(800);
     expect((await api(manager).delete(`/api/sales/orders/${o.id}/lines/${lineId}`)).status).toBe(400); // آخر بند
+
+    const w0 = await qty(watch.id);
     await setStatus(o.id, "EXECUTED");
-    expect((await api(manager).patch(`/api/sales/orders/${o.id}/lines/${lineId}`).send({ quantity: 1 })).status).toBe(409);
+    expect(await qty(watch.id)).toBe(w0 - 5);
+
+    // أثناء «تم التنفيذ»: المشرف والإدارة يعدّلان البنود مباشرة ويُسوَّى فرق المخزون تلقائياً (تقليل 5 ← 2 يعيد 3)
+    const dec = await api(manager).patch(`/api/sales/orders/${o.id}/lines/${lineId}`).send({ quantity: 2 });
+    expect(dec.status).toBe(200);
+    expect(await qty(watch.id)).toBe(w0 - 2);
+
+    // إضافة بند يزيد الكمية المخصومة (2 ← 3 يخصم 1 إضافياً)
+    const addExec = await api(manager).post(`/api/sales/orders/${o.id}/lines`).send({ productId: bigBox.id, quantity: 1 });
+    expect(addExec.status).toBe(201);
+    expect(await qty(watch.id)).toBe(w0 - 3);
+
+    // SALES_EDITOR ممنوع من التعديل بعد التنفيذ (409) بينما مسموح له قبل التنفيذ
+    await makeUser("sales_ed_chk", "SALES_EDITOR");
+    const edTok = await login("sales_ed_chk");
+    expect((await api(edTok).patch(`/api/sales/orders/${o.id}/lines/${lineId}`).send({ quantity: 1 })).status).toBe(409);
+
+    // مشرف الإنتاج (SALES_SUPERVISOR) يملك التعديل بعد التنفيذ ومسح علامة التعديل
+    await makeUser("sales_sup_chk", "SALES_SUPERVISOR");
+    const supTok = await login("sales_sup_chk");
+    expect((await api(supTok).patch(`/api/sales/orders/${o.id}/lines/${lineId}`).send({ quantity: 1 })).status).toBe(200);
+    expect(await qty(watch.id)).toBe(w0 - 1);
+
+    // بعد الشحن يُمنع التعديل حتى على الإدارة (409)
+    await setStatus(o.id, "SHIPPED");
+    expect((await api(manager).patch(`/api/sales/orders/${o.id}/lines/${lineId}`).send({ quantity: 2 })).status).toBe(409);
     expect((await api(manager).post(`/api/sales/orders/${o.id}/lines`).send({ productId: bigBox.id })).status).toBe(409);
     await setStatus(o.id, "REGISTERED");
-    expect((await api(manager).patch(`/api/sales/orders/${o.id}/lines/${lineId}`).send({ quantity: 1 })).status).toBe(200);
+    expect((await api(edTok).patch(`/api/sales/orders/${o.id}/lines/${lineId}`).send({ quantity: 1 })).status).toBe(200);
   });
 
   it("حذف الأوردر يقتصر على ADMIN فقط، وحذف المنفّذ يعيد المخزون، وحذف المسجل لا يمسه", async () => {
@@ -345,13 +372,39 @@ describe("sales: تعديل مكوّنات أوردر واحد", () => {
     expect(b.lines[0].components).toHaveLength(3);
   });
 
-  it("التنفيذ بعد التعديل يخصم الكميات المعدّلة، ولا تعديل بعد التنفيذ (409)", async () => {
+  it("التنفيذ يخصم الكميات المعدّلة، وتعديل المكونات بعد التنفيذ يخصم/يرجع الفرق ويثبّت الأسعار، ثم يُقفل بعد الشحن", async () => {
     const o = await mkOrder({ waybill: "CMP-EXEC" });
     const roseComp = o.lines[0].components.find((c: any) => c.itemId === rose.id);
     await api(manager).patch(`${base(o)}/${roseComp.id}`).send({ quantity: 5 });
     const before = await qty(rose.id);
     expect((await setStatus(o.id, "EXECUTED")).status).toBe(200);
     expect(await qty(rose.id)).toBe(before - 5);
+
+    // تعديل مكوّن من 5 ← 2 يُرجع 3 للمخزون بحركة RETURN
+    const rPatch = await api(manager).patch(`${base(o)}/${roseComp.id}`).send({ quantity: 2 });
+    expect(rPatch.status).toBe(200);
+    expect(await qty(rose.id)).toBe(before - 2);
+
+    // إضافة صنف جديد أثناء EXECUTED تخصم رصيده وتثبّت لقطة التكلفة وسعر البيع
+    const pin = await mkItem({ name: "دبوس", initialQuantity: 10, unitPrice: 3, sellPrice: 6 });
+    const rAdd = await api(manager).post(base(o)).send({ itemId: pin.id, quantity: 2 });
+    expect(rAdd.status).toBe(201);
+    expect(await qty(pin.id)).toBe(8);
+    expect(rAdd.body.order.costTotal).toBe(100 + 50 + 2 * 5 + 2 * 3);
+
+    // نقص المخزون يرفض الزيادة بـ 409 دون تغيير الكمية
+    expect((await api(manager).patch(`${base(o)}/${rAdd.body.order.lines[0].components.find((c: any) => c.itemId === pin.id).id}`).send({ quantity: 50 })).status).toBe(409);
+    expect(await qty(pin.id)).toBe(8);
+
+    // حذف المكوّن المضاف يعيد كميته للمخزون + يسجّل PRODUCTION_EDIT
+    const pinCompId = rAdd.body.order.lines[0].components.find((c: any) => c.itemId === pin.id).id;
+    expect((await api(manager).delete(`${base(o)}/${pinCompId}`)).status).toBe(200);
+    expect(await qty(pin.id)).toBe(10);
+    const editLogs = await prisma().salesOrderStatusLog.findMany({ where: { orderId: o.id, event: "PRODUCTION_EDIT" } });
+    expect(editLogs.length).toBeGreaterThanOrEqual(3);
+
+    // بعد الشحن يُقفل التعديل (409)
+    expect((await setStatus(o.id, "SHIPPED")).status).toBe(200);
     expect((await api(manager).patch(`${base(o)}/${roseComp.id}`).send({ quantity: 1 })).status).toBe(409);
     expect((await api(manager).delete(`${base(o)}/${roseComp.id}`)).status).toBe(409);
     expect((await api(manager).post(base(o)).send({ itemId: watch.id, quantity: 1 })).status).toBe(409);

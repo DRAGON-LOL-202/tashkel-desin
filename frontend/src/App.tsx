@@ -71,7 +71,9 @@ export default function App() {
                   <Route path="/sales" element={<ProtectedRoute page="sales"><SalesPage /></ProtectedRoute>} />
                   <Route path="/sales-orders" element={<ProtectedRoute page="salesOrders"><SalesOrdersPage /></ProtectedRoute>} />
                   <Route path="/agent-orders" element={<ProtectedRoute page="agentOrders"><AgentOrdersPage /></ProtectedRoute>} />
-                  <Route path="/agent-supervisor" element={<ProtectedRoute page="agentSupervisor"><AgentSupervisorOrdersPage /></ProtectedRoute>} />
+                  <Route path="/agent-supervisor" element={<ProtectedRoute page="agentSupervisor"><AgentSupervisorOrdersPage key="post_production" mode="post_production" /></ProtectedRoute>} />
+                  <Route path="/agent-supervisor/postponed" element={<ProtectedRoute page="agentSupervisorPostponed"><AgentSupervisorOrdersPage key="postponed" mode="postponed" /></ProtectedRoute>} />
+                  <Route path="/agent-supervisor/drafts" element={<ProtectedRoute page="agentSupervisorDrafts"><AgentSupervisorOrdersPage key="drafts" mode="drafts" /></ProtectedRoute>} />
                   <Route path="/sales-follow-up" element={<ProtectedRoute page="salesFollowUp"><SalesFollowUpPage /></ProtectedRoute>} />
                   <Route path="/agent-accounts" element={<ProtectedRoute page="agentAccounts"><AgentAccountsPage /></ProtectedRoute>} />
                   <Route path="/general-accounts" element={<ProtectedRoute page="generalAccounts"><GeneralAccountsPage /></ProtectedRoute>} />
