@@ -205,12 +205,24 @@ const lineCreateData = (p: Awaited<ReturnType<typeof loadActiveProducts>> extend
   components: { create: p.components.map((c) => ({ itemId: c.itemId, quantity: c.quantity })) },
 });
 
-async function assertItemsUsable(componentList: { itemId: string }[]) {
+async function assertItemsUsable(componentList: { itemId: string }[], opts?: { accessoriesOnly?: boolean }) {
   const ids = [...new Set(componentList.map((c) => c.itemId))];
-  const items = await prisma().inventoryItem.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, isActive: true } });
+  const items = await prisma().inventoryItem.findMany({
+    where: { id: { in: ids } },
+    select: {
+      id: true,
+      name: true,
+      isActive: true,
+      category: { select: { group: { select: { key: true } } } },
+    },
+  });
   if (items.length !== ids.length) throw badRequest("أحد المكونات غير موجود في المخزون");
   const archived = items.find((i) => !i.isActive);
   if (archived) throw badRequest(`«${archived.name}» مؤرشف ولا يصلح مكوّناً`);
+  if (opts?.accessoriesOnly) {
+    const nonAccessory = items.find((i) => i.category?.group?.key !== "ACCESSORIES_GIFTS");
+    if (nonAccessory) throw badRequest("يمكن إضافة أصناف الإكسسوارات والهدايا فقط إلى الأوردر");
+  }
 }
 
 async function assertProductNameFree(name: string, exceptId?: string) {
@@ -979,7 +991,9 @@ salesRouter.post(
   asyncHandler(async (req, res) => {
     const body = addOrderComponentSchema.parse(req.body);
     const lineId = idOf(req.params.lineId);
-    await assertItemsUsable([{ itemId: body.itemId }]);
+    await assertItemsUsable([{ itemId: body.itemId }], {
+      accessoriesOnly: req.user!.role === "SALES_SUPERVISOR" || req.user!.role === "SALES_EDITOR",
+    });
     const order = await withEditableOrder(req.params.id, req.user!, "إضافة مكوّن للأوردر", async (tx, orderId) => {
       const line = await tx.salesOrderLine.findFirst({ where: { id: lineId, orderId }, select: { id: true } });
       if (!line) throw notFound("البند غير موجود");

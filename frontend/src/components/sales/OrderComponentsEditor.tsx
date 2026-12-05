@@ -60,8 +60,7 @@ export function OrderComponentsEditor({ line, items, busy, shortItems, onSetQty,
     const q = search.trim().toLowerCase();
     return items
       .filter((i) => !used.has(i.id))
-      .filter((i) => !q || `${i.name} ${i.sku ?? ""}`.toLowerCase().includes(q))
-      .slice(0, 8);
+      .filter((i) => !q || `${i.name} ${i.sku ?? ""}`.toLowerCase().includes(q));
   }, [items, used, search]);
 
   const onlyOne = line.components.length <= 1;
@@ -98,10 +97,10 @@ export function OrderComponentsEditor({ line, items, busy, shortItems, onSetQty,
         <div className="flex flex-col gap-1">
           <div className="relative">
             <Search size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث في المخزون لإضافة مكوّن لهذا الأوردر" aria-label="بحث في المخزون" autoFocus className="pp-input pp-input--icon !h-9 text-xs" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث في الإكسسوارات والهدايا لإضافة مكوّن لهذا الأوردر" aria-label="بحث في الإكسسوارات والهدايا" autoFocus className="pp-input pp-input--icon !h-9 text-xs" />
           </div>
           {results.length > 0 ? (
-            <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto">
+            <ul className="flex max-h-52 flex-col gap-1 overflow-y-auto">
               {results.map((i) => (
                 <li key={i.id}>
                   <button
@@ -124,7 +123,7 @@ export function OrderComponentsEditor({ line, items, busy, shortItems, onSetQty,
               ))}
             </ul>
           ) : (
-            <p className="text-xs text-muted">{search ? "لا توجد نتائج مطابقة." : "كل أصناف المخزون موجودة في هذا المنتج."}</p>
+            <p className="text-xs text-muted">{search ? "لا توجد نتائج مطابقة." : "لا توجد أصناف إكسسوارات وهدايا متاحة للإضافة."}</p>
           )}
           <button type="button" onClick={() => { setAdding(false); setSearch(""); }} className="self-start text-xs text-muted hover:text-text">
             إلغاء

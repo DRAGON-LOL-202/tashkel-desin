@@ -9,6 +9,7 @@ import { ProductEditorModal } from "../components/sales/ProductEditorModal";
 import { SalesOrderWaybillModal } from "../components/sales/SalesOrderWaybillModal";
 import { SalesProductsModal } from "../components/sales/SalesProductsModal";
 import { SALES_STATUS_META, SALES_STATUS_ORDER } from "../components/sales/status";
+import { categoryMatchesWarehouse } from "../components/inventory/groupCategories";
 import { fmtMoney } from "../components/inventory/format";
 import { Button } from "../components/ui/Button";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
@@ -107,6 +108,14 @@ export function SalesView({ ordersOnly = false }: { ordersOnly?: boolean }) {
   );
   const activeProducts = useMemo(() => products.data.filter((p) => p.isActive && p.components.length > 0), [products.data]);
   const activeItems = useMemo(() => stock.data.items.filter((i) => i.isActive), [stock.data.items]);
+  const accessoryCategoryIds = useMemo(
+    () => new Set(stock.data.categories.filter((c) => categoryMatchesWarehouse(c, "ACCESSORIES_GIFTS")).map((c) => c.id)),
+    [stock.data.categories]
+  );
+  const orderComponentItems = useMemo(
+    () => activeItems.filter((i) => accessoryCategoryIds.has(i.categoryId)),
+    [activeItems, accessoryCategoryIds]
+  );
 
   // أرقام اليوم (بدون المرتجع) بدقة القروش
   const summary = useMemo(() => {
@@ -462,7 +471,7 @@ export function SalesView({ ordersOnly = false }: { ordersOnly?: boolean }) {
                   onAddLine={addLine}
                   onSetLineQty={setLineQty}
                   onRemoveLine={removeLine}
-                  items={activeItems}
+                  items={orderComponentItems}
                   onAddComponent={addComponent}
                   onSetComponentQty={setComponentQty}
                   onRemoveComponent={removeComponent}

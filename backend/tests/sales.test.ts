@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/db.ts";
 import { workDateOf } from "../src/utils/attendance.ts";
-import { api, GROUP_ACCESSORIES, login, makeUser, resetDb } from "./helpers.ts";
+import { api, GROUP_ACCESSORIES, GROUP_MATERIALS, login, makeUser, resetDb } from "./helpers.ts";
 
 let admin: string, manager: string, designer: string;
 let catId: string;
@@ -1190,6 +1190,29 @@ describe("sales roles: الأدوار الثلاثة المحصورة في ال�
     // 4. بعد الشحن: يُقفل تعديل بيانات البوليصة (409)
     expect((await api(admin).patch(`/api/sales/orders/${soId}`).send({ status: "SHIPPED" })).status).toBe(200);
     expect((await api(supervisor).patch(`/api/sales/orders/${soId}`).send({ customerNotes: "بعد الشحن" })).status).toBe(409);
+  });
+
+  it("إضافة مكوّن لأوردر من مشرف المبيعات أو المنفّذ تقتصر على «اكسسوارات وهدايا» وترفض «خامات» (400)", async () => {
+    const matCat = await api(admin).post("/api/inventory/categories").send({ name: "خامات اختبار المكوّن", groupId: GROUP_MATERIALS });
+    expect(matCat.status).toBe(201);
+    const matItem = await api(admin)
+      .post("/api/inventory")
+      .send({ unit: "لوح", categoryId: matCat.body.category.id, name: "لوح خام لا يُضاف للأوردر", initialQuantity: 20, unitPrice: 30, sellPrice: 50 });
+    expect(matItem.status).toBe(201);
+
+    const acc1 = await mkItem({ name: "إكسسوار اختبار 1", initialQuantity: 20, unitPrice: 10, sellPrice: 20 });
+    const acc2 = await mkItem({ name: "إكسسوار اختبار 2", initialQuantity: 20, unitPrice: 12, sellPrice: 24 });
+
+    const ord = await mkOrder({ date: "2026-02-10", waybill: "ACC-ONLY-1" });
+    const lineId = ord.lines[0].id as string;
+
+    // مشرف المبيعات ومنفّذ الأوردرات يُرفض لهما إضافة صنف خامات إلى الأوردر (400)
+    expect((await api(supervisor).post(`/api/sales/orders/${ord.id}/lines/${lineId}/components`).send({ itemId: matItem.body.item.id, quantity: 1 })).status).toBe(400);
+    expect((await api(editor).post(`/api/sales/orders/${ord.id}/lines/${lineId}/components`).send({ itemId: matItem.body.item.id, quantity: 1 })).status).toBe(400);
+
+    // إضافة إكسسوار وهدايا تنجح لكليهما (201)
+    expect((await api(supervisor).post(`/api/sales/orders/${ord.id}/lines/${lineId}/components`).send({ itemId: acc1.id, quantity: 1 })).status).toBe(201);
+    expect((await api(editor).post(`/api/sales/orders/${ord.id}/lines/${lineId}/components`).send({ itemId: acc2.id, quantity: 1 })).status).toBe(201);
   });
 });
 
