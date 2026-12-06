@@ -1,6 +1,7 @@
 export interface BoxComponentQty {
-  itemId: string;
+  itemId: string | null;
   quantity: number | string;
+  customPrice?: number | string | null;
 }
 
 export interface ItemAdjustPrices {
@@ -26,14 +27,25 @@ export function calcAdjustedBoxPrice(
   const fixedCents = toCents(fixedPrice);
   const defMilli = new Map<string, number>();
   for (const c of defaultComponents) {
+    if (!c.itemId) continue;
     defMilli.set(c.itemId, (defMilli.get(c.itemId) ?? 0) + toMilli(c.quantity));
   }
   const selMilli = new Map<string, number>();
+  let customDeltaCents = 0;
   for (const c of selectedComponents) {
+    if (!c.itemId) {
+      if (c.customPrice !== null && c.customPrice !== undefined && String(c.customPrice).trim() !== "") {
+        const p = Number(c.customPrice);
+        if (Number.isFinite(p) && p >= 0) {
+          customDeltaCents += Math.round((toMilli(c.quantity) * toCents(p)) / 1000);
+        }
+      }
+      continue;
+    }
     selMilli.set(c.itemId, (selMilli.get(c.itemId) ?? 0) + toMilli(c.quantity));
   }
   const allIds = new Set([...defMilli.keys(), ...selMilli.keys()]);
-  let deltaCents = 0;
+  let deltaCents = customDeltaCents;
   for (const itemId of allIds) {
     const diffMilli = (selMilli.get(itemId) ?? 0) - (defMilli.get(itemId) ?? 0);
     if (diffMilli === 0) continue;

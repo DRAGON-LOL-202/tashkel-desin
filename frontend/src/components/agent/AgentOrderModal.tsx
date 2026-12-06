@@ -13,7 +13,15 @@ import {
   type StoredOrderDraft,
 } from "../../lib/agentOrderDraft";
 import { todayISO } from "../../lib/date";
-import type { AgentComponent, AgentItem, AgentOrder, AgentOrderInput, AgentOrderLineInput, AgentProduct, AgentSalesPage } from "../../types";
+import type {
+  AgentComponent,
+  AgentItem,
+  AgentOrder,
+  AgentOrderComponentInput,
+  AgentOrderInput,
+  AgentProduct,
+  AgentSalesPage,
+} from "../../types";
 
 interface AgentOrderModalProps {
   open: boolean;
@@ -37,18 +45,18 @@ interface AgentOrderModalProps {
 }
 
 interface CompDraft {
-  itemId: string;
+  key: number;
+  kind: "inventory" | "custom";
+  itemId: string | null;
   itemName: string;
   unit: string;
   quantity: string;
+  customPrice: string;
 }
 
 interface LineDraft {
   key: number;
-  kind: "product" | "custom";
   productId: string;
-  customName: string;
-  customPrice: string;
   quantity: string;
   /** محفوظ فقط عند تعديل مسودة قديمة لبوكس بلا سعر ثابت */
   legacyBoxPrice: number | null;
@@ -58,10 +66,50 @@ interface LineDraft {
   itemQuery: string;
 }
 
-const toDraft = (c: AgentComponent): CompDraft => ({ itemId: c.itemId, itemName: c.itemName, unit: c.unit, quantity: String(c.quantity) });
-const sig = (cs: { itemId: string; quantity: string | number }[]) =>
+let lineKeySeq = 0;
+const nextLineKey = () => ++lineKeySeq;
+let compKeySeq = 0;
+const nextCompKey = () => ++compKeySeq;
+
+const toCompDraft = (c: AgentComponent): CompDraft => {
+  const isCustom = Boolean(c.isCustom) || c.itemId === null;
+  return {
+    key: nextCompKey(),
+    kind: isCustom ? "custom" : "inventory",
+    itemId: isCustom ? null : c.itemId,
+    itemName: c.itemName,
+    unit: c.unit,
+    quantity: String(c.quantity),
+    customPrice: isCustom && c.customPrice != null ? String(c.customPrice) : "",
+  };
+};
+
+const toStoredCompDraft = (c: CompDraft): StoredCompDraft => ({
+  kind: c.kind,
+  itemId: c.itemId,
+  itemName: c.itemName,
+  unit: c.unit,
+  quantity: c.quantity,
+  customPrice: c.customPrice,
+});
+
+const fromStoredCompDraft = (c: StoredCompDraft): CompDraft => ({
+  key: nextCompKey(),
+  kind: c.kind,
+  itemId: c.itemId,
+  itemName: c.itemName,
+  unit: c.unit,
+  quantity: c.quantity,
+  customPrice: c.customPrice,
+});
+
+const sig = (cs: { kind?: "inventory" | "custom"; itemId: string | null; itemName?: string; quantity: string | number; customPrice?: string }[]) =>
   cs
-    .map((c) => `${c.itemId}:${Number(c.quantity)}`)
+    .map((c) =>
+      c.kind === "custom" || c.itemId === null
+        ? `c:${(c.itemName ?? "").trim().toLowerCase()}:${(c.customPrice ?? "").trim()}:${Number(c.quantity)}`
+        : `i:${c.itemId}:${Number(c.quantity)}`
+    )
     .sort()
     .join(",");
 
@@ -69,9 +117,6 @@ const validMoney = (s: string) => {
   const n = Number(s);
   return s.trim() !== "" && Number.isFinite(n) && n >= 0 && n <= 10_000_000 && Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
 };
-
-let lineKey = 0;
-const nextLineKey = () => ++lineKey;
 
 const newProductLine = (
   productId = "",
@@ -81,10 +126,7 @@ const newProductLine = (
   open = false
 ): LineDraft => ({
   key: nextLineKey(),
-  kind: "product",
   productId,
-  customName: "",
-  customPrice: "",
   quantity,
   legacyBoxPrice,
   components,
@@ -92,46 +134,31 @@ const newProductLine = (
   itemQuery: "",
 });
 
-const newCustomLine = (customName = "", quantity = "1", customPrice = ""): LineDraft => ({
-  key: nextLineKey(),
+const newCustomComp = (): CompDraft => ({
+  key: nextCompKey(),
   kind: "custom",
-  productId: "",
-  customName,
-  customPrice,
-  quantity,
-  legacyBoxPrice: null,
-  components: [],
-  open: false,
-  itemQuery: "",
+  itemId: null,
+  itemName: "",
+  unit: "قطعة",
+  quantity: "1",
+  customPrice: "",
 });
 
 function buildInitialLines(editing: AgentOrder | undefined, restored: StoredOrderDraft | null): LineDraft[] {
   if (restored && restored.lines.length > 0) {
     return restored.lines.map((l) =>
-      l.kind === "custom"
-        ? newCustomLine(l.customName, l.quantity, l.customPrice)
-        : newProductLine(
-            l.productId,
-            l.quantity,
-            l.legacyBoxPrice,
-            l.components.map((c: StoredCompDraft) => ({ ...c })),
-            l.open
-          )
+      newProductLine(l.productId, l.quantity, l.legacyBoxPrice, l.components.map(fromStoredCompDraft), l.open)
     );
   }
   if (editing && editing.lines.length > 0) {
-    return editing.lines.map((l) => {
-      const isExtra = l.isCustom || (l.productId === null && l.components.length === 0);
-      if (isExtra) {
-        return newCustomLine(l.productName, String(l.quantity), l.boxPrice != null ? String(l.boxPrice) : "");
-      }
-      return newProductLine(l.productId ?? "", String(l.quantity), l.boxPrice ?? null, l.components.map(toDraft));
-    });
+    return editing.lines.map((l) =>
+      newProductLine(l.productId ?? "", String(l.quantity), l.boxPrice ?? null, l.components.map(toCompDraft))
+    );
   }
   return [newProductLine()];
 }
 
-// نموذج الفاتورة للفتاة والمشرفة: يدعم البوكسات الثابتة + منتجات إضافية خارج المخزون، مع حفظ تلقائي محلي يمنع ضياع البيانات عند تبديل التطبيقات على الهاتف.
+// نموذج الفاتورة للفتاة والمشرفة: يدعم تعديل محتويات البوكس وإضافة محتوى إضافي خارج المخزون داخله، مع حفظ تلقائي محلي يمنع ضياع البيانات عند تبديل التطبيقات على الهاتف.
 export function AgentOrderModal({
   open,
   onClose,
@@ -179,13 +206,10 @@ export function AgentOrderModal({
       deposit,
       notes,
       lines: lines.map((l) => ({
-        kind: l.kind,
         productId: l.productId,
-        customName: l.customName,
-        customPrice: l.customPrice,
         quantity: l.quantity,
         legacyBoxPrice: l.legacyBoxPrice,
-        components: l.components,
+        components: l.components.map(toStoredCompDraft),
         open: l.open,
       })),
       updatedAt: 0,
@@ -244,47 +268,90 @@ export function AgentOrderModal({
 
   const setLine = (key: number, patch: Partial<LineDraft>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
-  const defaultsOf = (productId: string): CompDraft[] => (products.find((p) => p.id === productId)?.components ?? []).map(toDraft);
-  const isCustomComponents = (l: LineDraft) => l.kind === "product" && l.productId !== "" && sig(l.components) !== sig(defaultsOf(l.productId));
+  const defaultsOf = (productId: string): CompDraft[] =>
+    (products.find((p) => p.id === productId)?.components ?? []).map((c) =>
+      toCompDraft({ itemId: c.itemId, itemName: c.itemName, unit: c.unit, quantity: c.quantity })
+    );
+  const isCustomComponents = (l: LineDraft) => l.productId !== "" && sig(l.components) !== sig(defaultsOf(l.productId));
   const pickProduct = (key: number, productId: string) =>
-    setLine(key, { kind: "product", productId, legacyBoxPrice: null, components: defaultsOf(productId) });
-  const setComp = (key: number, itemId: string, patch: Partial<CompDraft>) =>
-    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, components: l.components.map((c) => (c.itemId === itemId ? { ...c, ...patch } : c)) } : l)));
-  const removeComp = (key: number, itemId: string) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, components: l.components.filter((c) => c.itemId !== itemId) } : l)));
-  const addComp = (key: number, itemId: string) => {
+    setLine(key, { productId, legacyBoxPrice: null, components: defaultsOf(productId) });
+
+  const setComp = (lineKeyVal: number, compKeyVal: number, patch: Partial<CompDraft>) =>
+    setLines((ls) =>
+      ls.map((l) =>
+        l.key === lineKeyVal ? { ...l, components: l.components.map((c) => (c.key === compKeyVal ? { ...c, ...patch } : c)) } : l
+      )
+    );
+  const removeComp = (lineKeyVal: number, compKeyVal: number) =>
+    setLines((ls) => ls.map((l) => (l.key === lineKeyVal ? { ...l, components: l.components.filter((c) => c.key !== compKeyVal) } : l)));
+
+  const addComp = (lineKeyVal: number, itemId: string) => {
     const it = items.find((x) => x.id === itemId);
     if (!it) return;
     setLines((ls) =>
       ls.map((l) => {
-        if (l.key !== key) return l;
-        if (l.components.some((c) => c.itemId === itemId)) return { ...l, components: l.components.map((c) => (c.itemId === itemId ? { ...c, quantity: String((Number(c.quantity) || 0) + 1) } : c)) };
-        return { ...l, components: [...l.components, { itemId: it.id, itemName: it.name, unit: it.unit, quantity: "1" }] };
+        if (l.key !== lineKeyVal) return l;
+        if (l.components.some((c) => c.kind === "inventory" && c.itemId === itemId)) {
+          return {
+            ...l,
+            components: l.components.map((c) =>
+              c.kind === "inventory" && c.itemId === itemId ? { ...c, quantity: String((Number(c.quantity) || 0) + 1) } : c
+            ),
+          };
+        }
+        return {
+          ...l,
+          components: [
+            ...l.components,
+            { key: nextCompKey(), kind: "inventory", itemId: it.id, itemName: it.name, unit: it.unit, quantity: "1", customPrice: "" },
+          ],
+        };
       })
     );
   };
-  const restoreDefaultComp = (key: number, dc: { itemId: string; itemName: string; unit: string; quantity: number }) =>
+
+  const addCustomCompToLine = (lineKeyVal: number) =>
+    setLines((ls) => ls.map((l) => (l.key === lineKeyVal ? { ...l, open: true, components: [...l.components, newCustomComp()] } : l)));
+
+  const restoreDefaultComp = (lineKeyVal: number, dc: { itemId: string; itemName: string; unit: string; quantity: number }) =>
     setLines((ls) =>
       ls.map((l) =>
-        l.key === key && !l.components.some((c) => c.itemId === dc.itemId)
-          ? { ...l, components: [...l.components, { itemId: dc.itemId, itemName: dc.itemName, unit: dc.unit, quantity: String(dc.quantity) }] }
+        l.key === lineKeyVal && !l.components.some((c) => c.kind === "inventory" && c.itemId === dc.itemId)
+          ? {
+              ...l,
+              components: [
+                ...l.components,
+                {
+                  key: nextCompKey(),
+                  kind: "inventory",
+                  itemId: dc.itemId,
+                  itemName: dc.itemName,
+                  unit: dc.unit,
+                  quantity: String(dc.quantity),
+                  customPrice: "",
+                },
+              ],
+            }
           : l
       )
     );
 
   const resolveLinePricing = (l: LineDraft) => {
-    if (l.kind === "custom") {
-      if (l.customPrice.trim() === "" || !validMoney(l.customPrice)) {
-        return { product: undefined, unitPrice: null as number | null, unitCents: 0, delta: 0 };
-      }
-      const p = Math.round(Number(l.customPrice) * 100) / 100;
-      return { product: undefined, unitPrice: p, unitCents: Math.round(p * 100), delta: 0 };
-    }
     const product = products.find((p) => p.id === l.productId);
     if (!product) {
       return { product: undefined, unitPrice: null as number | null, unitCents: 0, delta: 0 };
     }
     if (product.fixedPrice != null) {
-      const calc = calcAdjustedBoxPrice(product.fixedPrice, product.components, l.components, itemPrices);
+      const calc = calcAdjustedBoxPrice(
+        product.fixedPrice,
+        product.components,
+        l.components.map((c) => ({
+          itemId: c.kind === "custom" ? null : c.itemId,
+          quantity: c.quantity,
+          customPrice: c.kind === "custom" && validMoney(c.customPrice) ? Number(c.customPrice) : null,
+        })),
+        itemPrices
+      );
       return { product, unitPrice: calc.unitPrice, unitCents: calc.unitCents, delta: calc.delta };
     }
     if (l.legacyBoxPrice != null) {
@@ -293,12 +360,10 @@ export function AgentOrderModal({
     return { product, unitPrice: null as number | null, unitCents: 0, delta: 0 };
   };
 
-  // حساب المجاميع المباشرة في الفاتورة (البوكسات + المنتجات الإضافية المسعّرة + م شحن = الإجمالي بالشحن)
+  // حساب المجاميع المباشرة في الفاتورة (كل البوكسات بما فيها المحتويات الإضافية + م شحن = الإجمالي بالشحن)
   const boxesTotalCents = lines.reduce((acc, l) => {
     const qty = Number(l.quantity);
-    if (!Number.isInteger(qty) || qty < 1) return acc;
-    if (l.kind === "product" && !l.productId) return acc;
-    if (l.kind === "custom" && !l.customName.trim()) return acc;
+    if (!Number.isInteger(qty) || qty < 1 || !l.productId) return acc;
     const { unitPrice, unitCents } = resolveLinePricing(l);
     return unitPrice !== null ? acc + qty * unitCents : acc;
   }, 0);
@@ -346,27 +411,24 @@ export function AgentOrderModal({
   const submit = async () => {
     if (!salesPageId) return setError("اختر اسم الصفحة (إجباري)");
     if (!customerName.trim()) return setError("اسم العميل مطلوب");
-    const filled = lines.filter((l) =>
-      l.kind === "custom" ? l.customName.trim() !== "" || l.customPrice.trim() !== "" : l.productId !== ""
-    );
-    if (filled.length === 0) return setError("أضف بوكساً أو منتجاً إضافياً واحداً على الأقل");
+    const filled = lines.filter((l) => l.productId !== "");
+    if (filled.length === 0) return setError("اختر بوكساً واحداً على الأقل");
 
     for (const l of filled) {
-      const qNum = Number(l.quantity);
-      if (l.kind === "custom") {
-        const cname = l.customName.trim();
-        if (!cname) return setError("أدخل اسم المنتج الإضافي أو احذف السطر");
-        if (!Number.isInteger(qNum) || qNum < 1) return setError(`الكمية لـ «${cname}» يجب أن تكون عدداً صحيحاً ≥ 1`);
-        if (l.customPrice.trim() !== "" && !validMoney(l.customPrice)) {
-          return setError(`سعر «${cname}» غير صالح`);
-        }
-        continue;
-      }
       const name = products.find((p) => p.id === l.productId)?.name ?? "البوكس";
+      const qNum = Number(l.quantity);
       if (!Number.isInteger(qNum) || qNum < 1) return setError(`الكمية لـ «${name}» يجب أن تكون عدداً صحيحاً ≥ 1`);
       if (l.components.length === 0) return setError(`«${name}» يحتاج محتوى واحداً على الأقل`);
-      if (l.components.some((c) => !(Number(c.quantity) > 0) || Math.abs(Number(c.quantity) * 1000 - Math.round(Number(c.quantity) * 1000)) > 1e-6)) {
-        return setError(`كمية أحد محتويات «${name}» غير صالحة (رقم أكبر من صفر، حتى 3 خانات عشرية)`);
+      for (const c of l.components) {
+        if (c.kind === "custom" && !c.itemName.trim()) {
+          return setError(`أدخل اسم المحتوى الإضافي داخل «${name}» أو احذفه`);
+        }
+        if (!(Number(c.quantity) > 0) || Math.abs(Number(c.quantity) * 1000 - Math.round(Number(c.quantity) * 1000)) > 1e-6) {
+          return setError(`كمية أحد محتويات «${name}» غير صالحة (رقم أكبر من صفر، حتى 3 خانات عشرية)`);
+        }
+        if (c.kind === "custom" && c.customPrice.trim() !== "" && !validMoney(c.customPrice)) {
+          return setError(`سعر المحتوى الإضافي «${c.itemName.trim()}» غير صالح`);
+        }
       }
     }
     if (shippingPrice.trim() !== "" && !validMoney(shippingPrice)) {
@@ -376,21 +438,26 @@ export function AgentOrderModal({
       return setError("مبلغ العربون غير صالح");
     }
 
-    const parsedLines: AgentOrderLineInput[] = filled.map((l) => {
-      if (l.kind === "custom") {
-        return {
-          productId: null,
-          customName: l.customName.trim(),
-          quantity: Number(l.quantity),
-          boxPrice: l.customPrice.trim() === "" ? null : Math.round(Number(l.customPrice) * 100) / 100,
-        };
-      }
+    const parsedLines = filled.map((l) => {
       const product = products.find((p) => p.id === l.productId);
+      const parsedComps: AgentOrderComponentInput[] = l.components.map((c) =>
+        c.kind === "custom" || c.itemId === null
+          ? {
+              itemId: null,
+              customName: c.itemName.trim(),
+              quantity: Number(c.quantity),
+              customPrice: c.customPrice.trim() === "" ? null : Math.round(Number(c.customPrice) * 100) / 100,
+            }
+          : {
+              itemId: c.itemId,
+              quantity: Number(c.quantity),
+            }
+      );
       return {
         productId: l.productId,
         quantity: Number(l.quantity),
         ...(product?.fixedPrice == null && l.legacyBoxPrice != null ? { boxPrice: l.legacyBoxPrice } : {}),
-        components: l.components.map((c) => ({ itemId: c.itemId, quantity: Number(c.quantity) })),
+        components: parsedComps,
       };
     });
     const parsedShipping = shippingPrice.trim() === "" ? (editing ? null : undefined) : Math.round(Number(shippingPrice) * 100) / 100;
@@ -484,83 +551,22 @@ export function AgentOrderModal({
         </FieldWrap>
       </div>
 
-      {/* الأصناف / البوكسات + المنتجات الإضافية خارج المخزون */}
+      {/* الأصناف / البوكسات */}
       <div className="mb-4">
         <div className="mb-1.5 hidden grid-cols-12 gap-2 px-1 text-xs font-semibold text-muted sm:grid">
-          <span className="col-span-5">إسم الصنف (البوكس / الإضافي)</span>
+          <span className="col-span-5">إسم الصنف (البوكس)</span>
           <span className="col-span-3 text-center">الكمية</span>
-          <span className="col-span-2 text-center">السعر</span>
+          <span className="col-span-2 text-center">السعر (تلقائي)</span>
           <span className="col-span-2 text-center">الإجمالي</span>
         </div>
         <div className="flex flex-col gap-2.5">
           {lines.map((l) => {
             const qNum = Number(l.quantity);
             const { product, unitPrice, unitCents, delta } = resolveLinePricing(l);
-            const isValidRow = l.kind === "custom" ? l.customName.trim() !== "" : l.productId !== "";
-            const hasLineTotal = isValidRow && Number.isInteger(qNum) && qNum >= 1 && unitPrice !== null;
-            const lineSum = hasLineTotal ? Math.round(qNum * unitCents) / 100 : null;
-            const removedDefaults = product ? product.components.filter((dc) => !l.components.some((c) => c.itemId === dc.itemId)) : [];
-
-            if (l.kind === "custom") {
-              return (
-                <div key={l.key} className="rounded-control border border-dashed border-primary-deep/50 bg-primary/5 p-2.5">
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-semibold text-primary-deep">
-                      <PackagePlus size={12} />
-                      منتج إضافي (خارج المخزون)
-                    </span>
-                    {lines.length > 1 && (
-                      <button type="button" aria-label="حذف المنتج الإضافي" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-problem hover:bg-problem/10 sm:hidden">
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-12">
-                    <div className="sm:col-span-5">
-                      <Input
-                        aria-label="اسم المنتج الإضافي"
-                        value={l.customName}
-                        onChange={(e) => setLine(l.key, { customName: e.target.value })}
-                        maxLength={120}
-                        placeholder="اكتب اسم المنتج الإضافي..."
-                      />
-                    </div>
-                    <div className="flex items-center justify-center gap-1 sm:col-span-3">
-                      <button type="button" aria-label="إنقاص" onClick={() => setLine(l.key, { quantity: String(Math.max(1, (Number(l.quantity) || 1) - 1)) })} className="flex h-9 w-8 shrink-0 items-center justify-center rounded-control border border-border text-muted hover:text-text">
-                        <Minus size={13} />
-                      </button>
-                      <Input aria-label="الكمية" dir="ltr" inputMode="numeric" value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} className="!w-14 !px-1.5 text-center tabular-nums" />
-                      <button type="button" aria-label="زيادة" onClick={() => setLine(l.key, { quantity: String((Number(l.quantity) || 0) + 1) })} className="flex h-9 w-8 shrink-0 items-center justify-center rounded-control border border-border text-muted hover:text-text">
-                        <Plus size={13} />
-                      </button>
-                    </div>
-                    <div className="flex items-center justify-between gap-1 sm:col-span-2">
-                      <span className="text-xs text-muted sm:hidden">السعر (اختياري):</span>
-                      <Input
-                        aria-label="سعر المنتج الإضافي"
-                        dir="ltr"
-                        inputMode="decimal"
-                        value={l.customPrice}
-                        onChange={(e) => setLine(l.key, { customPrice: e.target.value })}
-                        placeholder="اختياري"
-                        className="text-center tabular-nums"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-1 sm:col-span-2 sm:justify-center">
-                      <span className="text-xs text-muted sm:hidden">الإجمالي:</span>
-                      <span className="font-bold tabular-nums text-primary-deep">
-                        {lineSum !== null ? fmtMoney(lineSum) : <span className="text-xs font-normal text-muted">بدون سعر</span>}
-                      </span>
-                      {lines.length > 1 && (
-                        <button type="button" aria-label="حذف المنتج الإضافي" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-control text-problem hover:bg-problem/10 sm:flex">
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            }
+            const lineSum = l.productId && Number.isInteger(qNum) && qNum >= 1 && unitPrice !== null ? Math.round(qNum * unitCents) / 100 : null;
+            const removedDefaults = product
+              ? product.components.filter((dc) => !l.components.some((c) => c.kind === "inventory" && c.itemId === dc.itemId))
+              : [];
 
             return (
               <div key={l.key} className="rounded-control border border-border/70 bg-background/40 p-2">
@@ -625,21 +631,73 @@ export function AgentOrderModal({
                       <div className="mt-2 rounded-control border border-border bg-surface/60 p-2.5">
                         {product?.fixedPrice != null ? (
                           <p className="mb-2 text-xs text-muted">
-                            السعر الثابت للبوكس: <strong className="text-text">{fmtMoney(product.fixedPrice)}</strong> — الإضافة تضيف «سعر الإضافة» والحذف يخصم «سعر الحذف» تلقائياً. التعديل يخص هذا الأوردر فقط.
+                            السعر الثابت للبوكس: <strong className="text-text">{fmtMoney(product.fixedPrice)}</strong> — الإضافة تضيف «سعر الإضافة» والحذف يخصم «سعر الحذف»، وأي محتوى إضافي خارج المخزون يُجمع سعره (إن حُدِّد) تلقائياً.
                           </p>
                         ) : (
-                          <p className="mb-2 text-xs text-muted">الكميات لبوكس واحد. التعديل يخص هذا الأوردر فقط ولا يغيّر البوكس الأصلي.</p>
+                          <p className="mb-2 text-xs text-muted">الكميات لبوكس واحد. يمكنك تعديل الأصناف أو إضافة محتوى إضافي خارج المخزون لهذا الأوردر فقط.</p>
                         )}
                         <div className="flex flex-col gap-1.5">
                           {l.components.map((c) => {
-                            const prices = itemPrices.get(c.itemId);
-                            const stock = itemStock.get(c.itemId);
+                            if (c.kind === "custom") {
+                              const cp = validMoney(c.customPrice) ? Number(c.customPrice) : null;
+                              return (
+                                <div
+                                  key={c.key}
+                                  className="flex flex-wrap items-center gap-1.5 rounded-control border border-dashed border-primary-deep/45 bg-primary/5 p-2"
+                                >
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary-deep">
+                                    <PackagePlus size={11} />
+                                    خارج المخزون
+                                  </span>
+                                  <Input
+                                    aria-label="اسم المحتوى الإضافي"
+                                    value={c.itemName}
+                                    onChange={(e) => setComp(l.key, c.key, { itemName: e.target.value })}
+                                    maxLength={120}
+                                    placeholder="اكتب اسم المحتوى الإضافي..."
+                                    className="!h-8 min-w-[140px] flex-1 !px-2 text-xs"
+                                  />
+                                  <Input
+                                    aria-label="كمية المحتوى الإضافي"
+                                    dir="ltr"
+                                    inputMode="decimal"
+                                    value={c.quantity}
+                                    onChange={(e) => setComp(l.key, c.key, { quantity: e.target.value })}
+                                    placeholder="الكمية"
+                                    className="!h-8 !w-16 !px-1.5 text-center text-xs tabular-nums"
+                                  />
+                                  <Input
+                                    aria-label="سعر المحتوى الإضافي (اختياري)"
+                                    dir="ltr"
+                                    inputMode="decimal"
+                                    value={c.customPrice}
+                                    onChange={(e) => setComp(l.key, c.key, { customPrice: e.target.value })}
+                                    placeholder="السعر (اختياري)"
+                                    className="!h-8 !w-24 !px-2 text-center text-xs tabular-nums"
+                                  />
+                                  <span className="text-[11px] font-medium tabular-nums text-muted">
+                                    {cp !== null ? `+${fmtMoney(cp)}` : "بدون سعر"}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    aria-label={`حذف ${c.itemName || "المحتوى الإضافي"}`}
+                                    onClick={() => removeComp(l.key, c.key)}
+                                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control text-problem hover:bg-problem/10"
+                                  >
+                                    <X size={15} />
+                                  </button>
+                                </div>
+                              );
+                            }
+
+                            const prices = c.itemId ? itemPrices.get(c.itemId) : undefined;
+                            const stock = c.itemId ? itemStock.get(c.itemId) : undefined;
                             const priceHint =
                               prices && (prices.addPrice > 0 || prices.removePrice > 0)
                                 ? [prices.addPrice > 0 ? `+${fmtMoney(prices.addPrice)}` : "", prices.removePrice > 0 ? `-${fmtMoney(prices.removePrice)}` : ""].filter(Boolean).join(" / ")
                                 : "";
                             return (
-                              <div key={c.itemId} className="flex items-center gap-2">
+                              <div key={c.key} className="flex items-center gap-2">
                                 <span className="min-w-0 flex-1 truncate text-sm text-text">
                                   {c.itemName}
                                   {priceHint && <span className="ms-1.5 text-[11px] text-muted">({priceHint})</span>}
@@ -654,15 +712,15 @@ export function AgentOrderModal({
                                       </span>
                                     ))}
                                 </span>
-                                <Input aria-label={`كمية ${c.itemName}`} dir="ltr" inputMode="decimal" value={c.quantity} onChange={(e) => setComp(l.key, c.itemId, { quantity: e.target.value })} className="!w-20 !px-2 text-center" />
+                                <Input aria-label={`كمية ${c.itemName}`} dir="ltr" inputMode="decimal" value={c.quantity} onChange={(e) => setComp(l.key, c.key, { quantity: e.target.value })} className="!w-20 !px-2 text-center" />
                                 <span className="w-12 truncate text-xs text-muted">{c.unit}</span>
-                                <button type="button" aria-label={`حذف ${c.itemName}`} onClick={() => removeComp(l.key, c.itemId)} className="flex h-8 w-8 items-center justify-center rounded-control text-problem hover:bg-problem/10">
+                                <button type="button" aria-label={`حذف ${c.itemName}`} onClick={() => removeComp(l.key, c.key)} className="flex h-8 w-8 items-center justify-center rounded-control text-problem hover:bg-problem/10">
                                   <X size={15} />
                                 </button>
                               </div>
                             );
                           })}
-                          {l.components.length === 0 && <p className="text-xs text-problem">أضف صنفاً واحداً على الأقل</p>}
+                          {l.components.length === 0 && <p className="text-xs text-problem">أضف صنفاً أو محتوى واحداً على الأقل</p>}
                         </div>
                         {removedDefaults.length > 0 && (
                           <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -691,8 +749,8 @@ export function AgentOrderModal({
                               className="!h-8 text-xs"
                             />
                           )}
-                          <div className="flex items-center gap-2">
-                            <Select aria-label="إضافة صنف للبوكس" value="" onChange={(e) => { addComp(l.key, e.target.value); if (l.itemQuery) setLine(l.key, { itemQuery: "" }); }} className="flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Select aria-label="إضافة صنف للبوكس" value="" onChange={(e) => { addComp(l.key, e.target.value); if (l.itemQuery) setLine(l.key, { itemQuery: "" }); }} className="min-w-[180px] flex-1">
                               <option value="">+ إضافة صنف (إكسسوارات وهدايا)…</option>
                               {items
                                 .filter((it) => !l.itemQuery.trim() || it.name.toLowerCase().includes(l.itemQuery.trim().toLowerCase()))
@@ -711,6 +769,15 @@ export function AgentOrderModal({
                                   );
                                 })}
                             </Select>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              icon={<PackagePlus size={14} />}
+                              onClick={() => addCustomCompToLine(l.key)}
+                            >
+                              إضافة محتوى إضافي (خارج المخزون)
+                            </Button>
                             {isCustomComponents(l) && (
                               <Button type="button" variant="ghost" size="sm" icon={<RotateCcw size={14} />} onClick={() => setLine(l.key, { components: defaultsOf(l.productId) })}>
                                 الأصلي
@@ -726,14 +793,9 @@ export function AgentOrderModal({
             );
           })}
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Button type="button" variant="ghost" size="sm" icon={<Plus size={14} />} onClick={() => setLines((ls) => [...ls, newProductLine()])}>
-            إضافة بوكس آخر
-          </Button>
-          <Button type="button" variant="secondary" size="sm" icon={<PackagePlus size={14} />} onClick={() => setLines((ls) => [...ls, newCustomLine()])}>
-            إضافة منتج إضافي (خارج المخزون)
-          </Button>
-        </div>
+        <Button type="button" variant="ghost" size="sm" icon={<Plus size={14} />} onClick={() => setLines((ls) => [...ls, newProductLine()])} className="mt-2">
+          إضافة بوكس آخر
+        </Button>
       </div>
 
       {/* م شحن + مبلغ العربون + ملخص الفاتورة */}

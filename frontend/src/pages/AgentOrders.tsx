@@ -382,12 +382,7 @@ export default function AgentOrdersPage() {
                   </p>
                   <p className="text-muted">
                     {o.lines
-                      .map((l) => {
-                        const isExtra = l.isCustom || (l.productId === null && l.components.length === 0);
-                        const base = l.quantity > 1 ? `${l.productName} × ${l.quantity}` : l.productName;
-                        const pricePart = l.boxPrice != null ? ` (${fmtMoney(l.boxPrice)})` : isExtra ? " (خارج المخزون • بدون سعر)" : "";
-                        return `${base}${pricePart}${l.boxPrice != null && isExtra ? " • خارج المخزون" : ""}`;
-                      })
+                      .map((l) => (l.quantity > 1 ? `${l.productName} × ${l.quantity}` : l.productName) + (l.boxPrice != null ? ` (${fmtMoney(l.boxPrice)})` : ""))
                       .join("، ")}
                   </p>
                   {o.customerAddress && <p className="text-xs text-muted sm:col-span-2">{o.customerAddress}</p>}
@@ -430,7 +425,13 @@ export default function AgentOrdersPage() {
                               {l.quantity > 1 ? ` × ${l.quantity}` : ""}
                             </p>
                             <p className="mt-0.5 text-muted">
-                              {l.components.map((c) => `${c.itemName} (${c.quantity} ${c.unit})`).join("، ")}
+                              {l.components
+                                .map((c) =>
+                                  c.isCustom
+                                    ? `${c.itemName} (${c.quantity} ${c.unit} • خارج المخزون${c.customPrice != null ? ` +${fmtMoney(c.customPrice)}` : " • بدون سعر"})`
+                                    : `${c.itemName} (${c.quantity} ${c.unit})`
+                                )
+                                .join("، ")}
                             </p>
                           </div>
                         ))}

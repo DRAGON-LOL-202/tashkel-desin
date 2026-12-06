@@ -1,12 +1,14 @@
 export type SalesOrderStatus = "REGISTERED" | "EXECUTED" | "SHIPPED" | "DELIVERED" | "RETURNED";
 
-/** مكوّن (صنف مخزون) داخل منتج ثابت أو بند أوردر. quantity = كمية الوحدة الواحدة من المنتج */
+/** مكوّن داخل منتج ثابت أو بند أوردر (صنف مخزون أو محتوى إضافي خارج المخزون `itemId = null`). quantity = كمية الوحدة الواحدة من المنتج */
 export interface SalesComponent {
   id: string;
-  itemId: string;
+  itemId: string | null;
   itemName: string;
   unit: string;
   quantity: number;
+  isCustom?: boolean;
+  customPrice?: number | null;
   /** تكلفة وحدة المكوّن: حيّة من المخزون قبل التنفيذ، ومثبّتة بعده (تُحجب عن أدوار المبيعات المقيدة) */
   unitCost?: number;
   /** سعر بيع وحدة المكوّن (نفس القاعدة) */
@@ -18,6 +20,19 @@ export interface SalesComponent {
   damaged: boolean;
 }
 
+export interface SalesProductComponent {
+  id: string;
+  itemId: string;
+  itemName: string;
+  unit: string;
+  quantity: number;
+  unitCost?: number;
+  unitSell?: number;
+  available: number;
+  itemActive: boolean;
+  damaged: boolean;
+}
+
 /** منتج ثابت (مثل «بوكس كبير») */
 export interface SalesProduct {
   id: string;
@@ -26,7 +41,7 @@ export interface SalesProduct {
   fixedPrice?: number | null;
   notes: string;
   isActive: boolean;
-  components: SalesComponent[];
+  components: SalesProductComponent[];
   costPerUnit?: number;
   sellPerUnit?: number;
   createdAt: string;
@@ -35,11 +50,10 @@ export interface SalesProduct {
 
 export interface SalesOrderLine {
   id: string;
-  /** null إن حُذف المنتج الثابت لاحقاً أو كان منتجاً إضافياً خارج المخزون */
+  /** null إن حُذف المنتج الثابت لاحقاً */
   productId: string | null;
   productName: string;
   quantity: number;
-  isCustom?: boolean;
   components: SalesComponent[];
   costPerUnit?: number;
   sellPerUnit?: number;

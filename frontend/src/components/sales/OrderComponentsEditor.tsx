@@ -54,7 +54,7 @@ function QtyInput({ value, label, disabled, onCommit }: { value: number; label: 
 export function OrderComponentsEditor({ line, items, busy, shortItems, onSetQty, onRemove, onAdd }: OrderComponentsEditorProps) {
   const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState("");
-  const used = useMemo(() => new Set(line.components.map((c) => c.itemId)), [line.components]);
+  const used = useMemo(() => new Set(line.components.map((c) => c.itemId).filter((v): v is string => v !== null)), [line.components]);
 
   const results = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -69,9 +69,14 @@ export function OrderComponentsEditor({ line, items, busy, shortItems, onSetQty,
     <div className="mt-2 flex flex-col gap-1.5">
       <ul className="flex flex-col gap-1.5">
         {line.components.map((c) => (
-          <li key={c.id} className={`flex flex-wrap items-center gap-2 rounded-control border px-2.5 py-1.5 ${shortItems.has(c.itemId) ? "border-problem/50" : "border-border/60"}`}>
-            <span className="min-w-0 flex-1 truncate text-xs font-semibold text-text" title={`المتاح في المخزون: ${fmtQty(c.available)} ${c.unit}`}>
+          <li key={c.id} className={`flex flex-wrap items-center gap-2 rounded-control border px-2.5 py-1.5 ${c.itemId && shortItems.has(c.itemId) ? "border-problem/50" : "border-border/60"}`}>
+            <span className="min-w-0 flex-1 truncate text-xs font-semibold text-text" title={c.itemId ? `المتاح في المخزون: ${fmtQty(c.available)} ${c.unit}` : "محتوى إضافي خارج المخزون"}>
               {c.itemName}
+              {(c.isCustom || !c.itemId) && (
+                <span className="ms-1.5 inline-block rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary-deep">
+                  خارج المخزون
+                </span>
+              )}
             </span>
             <span className="text-[11px] text-muted">للوحدة</span>
             <QtyInput value={c.quantity} label={`كمية ${c.itemName}`} disabled={busy} onCommit={(q) => void onSetQty(c.id, q)} />

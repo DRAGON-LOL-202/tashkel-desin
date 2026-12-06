@@ -31,12 +31,13 @@ export function ReturnOrderModal({ open, onClose, order, onConfirm, hideMoney, m
       return next;
     });
 
-  // إجمالي تكلفة التالف وعدد المكوّنات (بدقة القروش)
+  // إجمالي تكلفة التالف وعدد المكوّنات المخزنية فقط (المحتوى خارج المخزون لا يعود للمخزون)
   const totals = useMemo(() => {
     let cents = 0;
     let all = 0;
     for (const line of order.lines) {
       for (const c of line.components) {
+        if (c.isCustom || !c.itemId) continue;
         all += 1;
         if (damaged.has(c.id)) cents += Math.round(calcTotalValue(c.quantity * line.quantity, c.unitCost ?? 0) * 100);
       }
@@ -73,8 +74,20 @@ export function ReturnOrderModal({ open, onClose, order, onConfirm, hideMoney, m
             </p>
             <div className="flex flex-wrap gap-2">
               {line.components.map((c) => {
-                const isDamaged = damaged.has(c.id);
                 const total = c.quantity * line.quantity;
+                if (c.isCustom || !c.itemId) {
+                  return (
+                    <span
+                      key={c.id}
+                      className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-dashed border-border/70 bg-background/40 px-3 py-1.5 text-sm text-muted"
+                    >
+                      <span>{c.itemName}</span>
+                      <span dir="ltr" className="text-xs font-bold">× {fmtQty(total)}</span>
+                      <span className="text-[11px]">(خارج المخزون — لا يعود)</span>
+                    </span>
+                  );
+                }
+                const isDamaged = damaged.has(c.id);
                 return (
                   <button
                     key={c.id}

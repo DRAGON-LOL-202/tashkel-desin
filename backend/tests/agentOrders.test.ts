@@ -1729,109 +1729,154 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     expect(JSON.stringify(supCheck.body)).not.toMatch(/unitCost|unitPrice|costTotal|profit|available/);
   });
 
-  it("المنتج الإضافي خارج المخزون: إضافة بلا سعر وتعديله من الفتاة والمشرفة دون مساس بالمخزون حتى التنفيذ والحسابات", async () => {
+  it("المحتوى الإضافي خارج المخزون داخل البوكس: إضافة بلا سعر وتعديله من الفتاة والمشرفة دون مساس بالمخزون حتى التنفيذ والحسابات والمرتجع", async () => {
     const pagesRes = await api(ag1).get("/api/agent/pages");
     const activePageId = pagesRes.body.pages[0].id as string;
     const D_EXTRA = "2027-05-10";
 
-    // رفض ربط مكوّن مخزون بمنتج إضافي خارج المخزون (400)
-    const badExtra = await api(ag1).post("/api/agent/orders").send({
-      date: D_EXTRA,
-      customerName: "عميل خطأ",
-      salesPageId: activePageId,
-      lines: [{ productId: null, customName: "خارجي", quantity: 1, components: [{ itemId: watch.id, quantity: 1 }] }],
+    const fixedBoxRes = await api(admin).post("/api/sales/products").send({
+      name: "بوكس محتوى إضافي",
+      fixedPrice: 300,
+      components: [{ itemId: watch.id, quantity: 1 }],
     });
-    expect(badExtra.status).toBe(400);
+    expect(fixedBoxRes.status).toBe(201);
+    const fixedBoxId = fixedBoxRes.body.product.id as string;
 
-    // 1. إنشاء أوردر بمنتج إضافي فقط بدون سعر (boxPrice غير مطلوب عند البداية)
+    // رفض محتوى بدون itemId ولا customName، ورفض الجمع بينهما في نفس السطر
+    expect(
+      (
+        await api(ag1).post("/api/agent/orders").send({
+          date: D_EXTRA,
+          customerName: "عميل خطأ",
+          salesPageId: activePageId,
+          lines: [{ productId: fixedBoxId, quantity: 1, components: [{ itemId: null, quantity: 1 }] }],
+        })
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await api(ag1).post("/api/agent/orders").send({
+          date: D_EXTRA,
+          customerName: "عميل خطأ 2",
+          salesPageId: activePageId,
+          lines: [{ productId: fixedBoxId, quantity: 1, components: [{ itemId: watch.id, customName: "تضارب", quantity: 1 }] }],
+        })
+      ).status
+    ).toBe(400);
+
+    // 1. إنشاء أوردر ببوكس يحتوي مكوّن مخزون + محتوى إضافي خارج المخزون بدون سعر (customPrice غير مطلوب عند البداية)
     const stockBefore = await stock();
     const cRes = await api(ag1).post("/api/agent/orders").send({
       date: D_EXTRA,
-      customerName: "سارة الإضافي",
+      customerName: "سارة المحتوى الإضافي",
       customerPhone: "01012345678",
       salesPageId: activePageId,
-      lines: [{ productId: null, customName: "إكسسوار خاص خارجي", quantity: 2 }],
+      lines: [
+        {
+          productId: fixedBoxId,
+          quantity: 2,
+          components: [
+            { itemId: watch.id, quantity: 1 },
+            { itemId: null, customName: "كارت إهداء مخصص", quantity: 1 },
+          ],
+        },
+      ],
     });
     expect(cRes.status).toBe(201);
-    expect(cRes.body.order.sellPrice).toBe(0);
-    expect(cRes.body.order.lines[0]).toMatchObject({
-      productId: null,
-      productName: "إكسسوار خاص خارجي",
-      quantity: 2,
-      isCustom: true,
-      components: [],
-    });
+    expect(cRes.body.order.sellPrice).toBe(600);
+    expect(cRes.body.order.lines[0].components).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ itemId: watch.id, quantity: 1 }),
+        expect.objectContaining({ itemId: null, itemName: "كارت إهداء مخصص", isCustom: true, customPrice: null, quantity: 1 }),
+      ])
+    );
+    expect(await stock()).toBe(stockBefore);
     const extraOrderId = cRes.body.order.id as string;
 
-    // 2. الفتاة تعدّل السعر والمشرفة تعدّل الاسم والكمية قبل التصدير
+    // 2. الفتاة تعدّل اسم وسعر المحتوى الأول وتضيف محتوى إضافياً ثانياً بسعر اختياري داخل نفس البوكس
     const agUpd = await api(ag1).patch(`/api/agent/orders/${extraOrderId}`).send({
       lines: [
-        { productId: box.id, quantity: 1, components: [{ itemId: watch.id, quantity: 1 }] },
-        { productId: null, customName: "تغليف هدية خاص", quantity: 2, boxPrice: 55 },
+        {
+          productId: fixedBoxId,
+          quantity: 2,
+          components: [
+            { itemId: watch.id, quantity: 1 },
+            { itemId: null, customName: "كارت إهداء ذهبي", quantity: 1, customPrice: 25 },
+            { itemId: null, customName: "تغليف فاخر", quantity: 1, customPrice: 50 },
+          ],
+        },
       ],
     });
     expect(agUpd.status).toBe(200);
-    expect(agUpd.body.order.lines).toHaveLength(2);
-    expect(agUpd.body.order.lines[1]).toMatchObject({
-      productId: null,
-      productName: "تغليف هدية خاص",
-      quantity: 2,
-      boxPrice: 55,
-      lineTotal: 110,
-      isCustom: true,
-    });
+    expect(agUpd.body.order.lines[0].boxPrice).toBe(375); // 300 + 25 + 50
+    expect(agUpd.body.order.sellPrice).toBe(750);
+    expect(agUpd.body.order.lines[0].components).toHaveLength(3);
 
-    // أوردر بمنتج إضافي فقط ← تصدير وتنفيذ ومرتجع بدون أي أثر على المخزون
-    const onlyCustomRes = await api(ag1).post("/api/agent/orders").send({
-      date: D_EXTRA,
-      customerName: "منتج خارجي فقط",
-      salesPageId: activePageId,
-      lines: [{ productId: null, customName: "خدمة تغليف", quantity: 1, boxPrice: 120 }],
-    });
-    expect(onlyCustomRes.status).toBe(201);
-    const onlyCustomId = onlyCustomRes.body.order.id as string;
-
-    // تصدير الأوردرين
-    expect((await api(ag1).post("/api/agent/orders/export").send({ ids: [extraOrderId, onlyCustomId], confirm: true })).status).toBe(200);
+    // 3. التصدير للإنتاج دون مساس بالمخزون + التحقق من حجب الأسعار عن الإنتاج
+    expect((await api(ag1).post("/api/agent/orders/export").send({ ids: [extraOrderId], confirm: true })).status).toBe(200);
     const soExtra = await salesOrderOf(extraOrderId);
-    const soOnly = await salesOrderOf(onlyCustomId);
     expect((await setSalesDate(soExtra, D_EXTRA)).status).toBe(200);
-    expect((await setSalesDate(soOnly, D_EXTRA)).status).toBe(200);
+    expect(await stock()).toBe(stockBefore);
 
-    // المشرفة تعدّل المنتج الإضافي لأوردر مصدَّر قبل التنفيذ (تغيير السعر والاسم) ← يتزامن مع المبيعات
-    const supUpd = await api(agSup).patch(`/api/agent-supervisor/orders/${onlyCustomId}`).send({
-      lines: [{ productId: null, customName: "خدمة تغليف VIP", quantity: 2, boxPrice: 80 }],
+    const prodView = await api(sup).get(`/api/sales/orders?from=${D_EXTRA}&to=${D_EXTRA}`);
+    expect(prodView.status).toBe(200);
+    const prodOrder = (prodView.body.orders as { id: string; lines: { components: Record<string, unknown>[] }[] }[]).find((x) => x.id === soExtra)!;
+    expect(prodOrder.lines[0].components.some((c) => c.itemId === null && c.itemName === "تغليف فاخر" && c.isCustom === true)).toBe(true);
+    expect(JSON.stringify(prodOrder)).not.toMatch(/customPrice|unitCost|unitSell/);
+
+    // 4. المشرفة تعدّل المحتوى الإضافي لأوردر مصدَّر قبل التنفيذ ← يتزامن مع SalesOrder و SalesOrderComponent
+    const supUpd = await api(agSup).patch(`/api/agent-supervisor/orders/${extraOrderId}`).send({
+      lines: [
+        {
+          productId: fixedBoxId,
+          quantity: 2,
+          components: [
+            { itemId: watch.id, quantity: 1 },
+            { itemId: null, customName: "كارت إهداء ذهبي", quantity: 2, customPrice: 25 },
+            { itemId: null, customName: "تغليف فاخر", quantity: 1, customPrice: 75 },
+          ],
+        },
+      ],
     });
     expect(supUpd.status).toBe(200);
-    expect(supUpd.body.order.sellPrice).toBe(160);
-    const soOnlyCheck = await prisma().salesOrder.findUniqueOrThrow({ where: { id: soOnly }, include: { lines: { include: { components: true } } } });
-    expect(soOnlyCheck.lines[0]).toMatchObject({ productId: null, productName: "خدمة تغليف VIP", quantity: 2 });
-    expect(soOnlyCheck.lines[0].components).toHaveLength(0);
+    expect(supUpd.body.order.sellPrice).toBe(850); // (300 + 50 + 75) * 2
+    const soCheck = await prisma().salesOrder.findUniqueOrThrow({ where: { id: soExtra }, include: { lines: { include: { components: true } } } });
+    expect(soCheck.lines[0].components.filter((c) => c.itemId === null)).toHaveLength(2);
+    const customCompId = soCheck.lines[0].components.find((c) => c.itemId === null && c.customName === "تغليف فاخر")!.id;
 
-    // منع إضافة مكوّن مخزون لبند منتج إضافي في شاشة الإنتاج (400)
-    const addCompBad = await api(sup).post(`/api/sales/orders/${soOnly}/lines/${soOnlyCheck.lines[0].id}/components`).send({ itemId: watch.id, quantity: 1 });
-    expect(addCompBad.status).toBe(400);
-
-    // تنفيذ الأوردرين: المخزون ينقص فقط بمكونات البوكس الثابت في extraOrder (لا أي حركة للمنتج الإضافي)
+    // 5. تنفيذ الأوردر: المخزون ينقص فقط بمكوّن المخزون الحقيقي (watch × 2) بلا أي خصم/حركة للمحتوى الإضافي
     expect((await execute(soExtra)).status).toBe(200);
-    const stockAfterExtra = await stock();
-    expect(stockAfterExtra).toBe(stockBefore - 1); // watch -1 فقط؛ ولا أي حركة للمنتج الإضافي
+    expect(await stock()).toBe(stockBefore - 2);
 
-    expect((await execute(soOnly)).status).toBe(200);
-    expect(await stock()).toBe(stockAfterExtra);
-    expect(await prisma().inventoryMovement.count({ where: { referenceId: `sales:${soOnly}` } })).toBe(0);
-
-    // إرسال للمحاسب وتسليم الأوردر المختلط ومرتجع الأوردر الخارجي فقط
-    expect((await sendToAcct([extraOrderId, onlyCustomId])).status).toBe(200);
+    // 6. إرسال للمحاسب وتسليم: يظهر المحتوى الإضافي داخل components وسعر الخروج يشمله بينما inventorySellPrice لا يشمله
+    expect((await sendToAcct([extraOrderId])).status).toBe(200);
     expect((await acctStatus(soExtra, "DELIVERED")).status).toBe(200);
     const acctFollow = await api(acct).get(`/api/accounting/orders?from=${D_EXTRA}&to=${D_EXTRA}`);
-    const extraFollow = (acctFollow.body.orders as { id: string; lines: { productName: string; lineTotal: number | null; components: unknown[] }[]; sellPrice: number }[]).find(
-      (x) => x.id === soExtra
-    )!;
-    expect(extraFollow.lines.some((l) => l.productName === "تغليف هدية خاص" && l.lineTotal === 110 && l.components.length === 0)).toBe(true);
+    const extraFollow = (
+      acctFollow.body.orders as {
+        id: string;
+        sellPrice: number;
+        inventorySellPrice: number;
+        lines: { components: { itemId: string | null; itemName: string; isCustom?: boolean; customPrice?: number | null }[] }[];
+      }[]
+    ).find((x) => x.id === soExtra)!;
+    expect(extraFollow.sellPrice).toBe(850);
+    expect(extraFollow.inventorySellPrice).toBe(360); // watch (180) * 2 فقط
+    expect(extraFollow.lines[0].components.some((c) => c.itemId === null && c.itemName === "تغليف فاخر" && c.customPrice === 75 && c.isCustom)).toBe(true);
 
-    expect((await api(admin).patch(`/api/sales/orders/${soOnly}`).send({ status: "RETURNED" })).status).toBe(200);
-    expect(await stock()).toBe(stockAfterExtra);
-    expect(await prisma().inventoryMovement.count({ where: { referenceId: `sales:${soOnly}` } })).toBe(0);
+    // 7. المرتجع: يرفض تعليم المحتوى خارج المخزون كتالف (400)، وعند التأكيد يعيد مكونات المخزون الحقيقية فقط
+    const badDamaged = await api(admin).patch(`/api/sales/orders/${soExtra}`).send({ status: "RETURNED", damagedComponentIds: [customCompId] });
+    expect(badDamaged.status).toBe(400);
+    expect((await api(admin).patch(`/api/sales/orders/${soExtra}`).send({ status: "RETURNED", damagedComponentIds: [] })).status).toBe(200);
+    expect(await stock()).toBe(stockBefore);
+
+    // 8. بعد العودة إلى REGISTERED يمكن للإنتاج حذف المحتوى الإضافي ويتزامن الحذف مع AgentOrder دون مساس بالمخزون
+    expect((await api(admin).patch(`/api/sales/orders/${soExtra}`).send({ status: "REGISTERED" })).status).toBe(200);
+    const lineId = soCheck.lines[0].id;
+    const compBeforeDel = (await prisma().salesOrderComponent.findMany({ where: { lineId } })).find((c) => c.customName === "تغليف فاخر")!;
+    expect((await api(sup).delete(`/api/sales/orders/${soExtra}/lines/${lineId}/components/${compBeforeDel.id}`)).status).toBe(200);
+    const agAfterDel = await api(ag1).get("/api/agent/orders?bucket=all");
+    const agRow = (agAfterDel.body.orders as { id: string; lines: { components: { itemName: string }[] }[] }[]).find((x) => x.id === extraOrderId)!;
+    expect(agRow.lines[0].components.some((c) => c.itemName === "تغليف فاخر")).toBe(false);
   });
 });

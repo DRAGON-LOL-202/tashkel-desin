@@ -189,21 +189,15 @@ export function OrderEditModal({
                 </button>
               )}
             </div>
-            {line.isCustom || (line.productId === null && line.components.length === 0) ? (
-              <p className="mt-2 rounded-control border border-dashed border-border/70 bg-background/40 px-2.5 py-1.5 text-xs text-muted">
-                منتج إضافي (خارج المخزون) — لا يرتبط بمكوّنات مخزون
-              </p>
-            ) : (
-              <OrderComponentsEditor
-                line={line}
-                items={items}
-                busy={busy}
-                shortItems={shortItems}
-                onSetQty={(componentId, q) => act(() => onSetComponentQty(order, line.id, componentId, q))}
-                onRemove={(componentId) => act(() => onRemoveComponent(order, line.id, componentId))}
-                onAdd={(itemId) => act(() => onAddComponent(order, line.id, itemId))}
-              />
-            )}
+            <OrderComponentsEditor
+              line={line}
+              items={items}
+              busy={busy}
+              shortItems={shortItems}
+              onSetQty={(componentId, q) => act(() => onSetComponentQty(order, line.id, componentId, q))}
+              onRemove={(componentId) => act(() => onRemoveComponent(order, line.id, componentId))}
+              onAdd={(itemId) => act(() => onAddComponent(order, line.id, itemId))}
+            />
           </section>
         ))}
 

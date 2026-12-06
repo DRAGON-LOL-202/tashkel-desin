@@ -6,7 +6,7 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { workDateOf } from "../utils/attendance.js";
 import { badRequest, conflict, forbidden, notFound } from "../utils/httpError.js";
 import { BUCKETS, WAYBILL_PREFIX_MULTIPLIER, calcAdjustedBoxPriceCents, centsToDecimalString, fromCents, matchesBucket, summarize, toCents, waybillNumber, waybillUpperBound, type AccountingRow, type Bucket } from "../utils/agentMath.js";
-import { itemSelect, orderSellCents } from "../utils/salesSerialize.js";
+import { customComponentsCents, itemSelect, orderSellCents } from "../utils/salesSerialize.js";
 import { num2, num3 } from "../utils/inventorySerialize.js";
 import { cancelFlagSchema, cancelOrderSchema, createAgentOrderSchema, createSalesPageSchema, editFlagSchema, exportOrdersSchema, postponeOrderSchema, returnFlagSchema, sendToAccountantSchema, setPrefixSchema, updateAgentOrderSchema, updateSalesPageSchema } from "../validators/agent.js";
 
@@ -59,7 +59,7 @@ type AgentOrderRow = Prisma.AgentOrderGetPayload<{ include: typeof agentOrderInc
 type SalesLineLike = {
   quantity: number;
   boxPrice: { toString(): string } | null;
-  components: Parameters<typeof orderSellCents>[0][number]["components"];
+  components: (Parameters<typeof orderSellCents>[0][number]["components"][number] & { customPrice?: { toString(): string } | null })[];
 };
 
 type AccountingSourceRow = {
@@ -77,9 +77,12 @@ const agentSellCents = (o: AccountingSourceRow) => (o.salesOrder ? orderSellCent
 
 function exitCentsOfSalesLines(lines: SalesLineLike[]) {
   if (lines.some((l) => l.boxPrice !== null)) {
-    return lines.reduce((acc, l) => acc + (l.boxPrice !== null ? l.quantity * toCents(l.boxPrice) : orderSellCents([l])), 0);
+    return lines.reduce(
+      (acc, l) => acc + (l.boxPrice !== null ? l.quantity * toCents(l.boxPrice) : orderSellCents([l]) + customComponentsCents([l])),
+      0
+    );
   }
-  return orderSellCents(lines);
+  return orderSellCents(lines) + customComponentsCents(lines);
 }
 
 /** سعر الخروج الفعلي للأوردر بالقروش: إن وُجد boxPrice على البنود يُحسب منه، وإلا يتبع سعر المخزون */
@@ -156,18 +159,33 @@ export function serializeAgentOrder(o: AgentOrderRow, today: string = todayLocal
     createdAt: o.createdAt.toISOString(),
     lines: o.lines.map((l) => {
       const bp = l.boxPrice === null ? null : Number(l.boxPrice.toString());
-      const isCustom = l.productId === null && l.components.length === 0;
       return {
         id: l.id,
         productId: l.productId,
         productName: l.productName,
         quantity: l.quantity,
-        ...(isCustom ? { isCustom: true } : {}),
         ...(bp !== null ? { boxPrice: bp, lineTotal: fromCents(l.quantity * toCents(bp)) } : {}),
-        // محتويات الوحدة الواحدة من البوكس (اسم وكمية فقط — بلا أي سعر)
-        components: isCustom
-          ? []
-          : effectiveComponents(l).map((c) => ({ itemId: c.itemId, itemName: c.item.name, unit: c.item.unit, quantity: num3(c.quantity) })),
+        // محتويات الوحدة الواحدة من البوكس (اسم وكمية فقط لمكونات المخزون، واسم وكمية وسعر اختياري للمحتوى الإضافي خارج المخزون)
+        components: effectiveComponents(l).map((c) => {
+          if (!c.itemId || !c.item) {
+            const cp = "customPrice" in c && c.customPrice !== null && c.customPrice !== undefined ? Number(c.customPrice.toString()) : null;
+            return {
+              id: c.id,
+              itemId: null,
+              itemName: ("customName" in c ? c.customName : null) ?? "محتوى إضافي",
+              unit: "قطعة",
+              quantity: num3(c.quantity),
+              isCustom: true,
+              customPrice: cp,
+            };
+          }
+          return {
+            itemId: c.itemId,
+            itemName: c.item.name,
+            unit: c.item.unit,
+            quantity: num3(c.quantity),
+          };
+        }),
       };
     }),
   };
@@ -206,48 +224,60 @@ async function loadActiveProducts(db: Pick<Tx, "salesProduct">, rawProductIds: s
 
 type LoadedProducts = Awaited<ReturnType<typeof loadActiveProducts>>;
 type ItemRow = Prisma.InventoryItemGetPayload<{ select: typeof agentItemSelect }>;
+type ResolvedComponent =
+  | { itemId: string; quantity: number | string }
+  | { itemId: null; customName: string; quantity: number | string; customPrice: number | null };
+
 interface ResolvedLine {
-  productId: string | null;
+  productId: string;
   productName: string;
   quantity: number;
   boxPrice: number | null;
-  /** كمية الوحدة الواحدة من كل صنف في هذا البوكس (فارغة في المنتج الإضافي خارج المخزون) */
-  components: { itemId: string; quantity: number | string }[];
+  /** كمية الوحدة الواحدة من كل صنف أو محتوى إضافي في هذا البوكس */
+  components: ResolvedComponent[];
 }
+type ComponentInput =
+  | { itemId: string; quantity: number }
+  | { itemId: null; customName: string; quantity: number; customPrice: number | null };
+
 interface LineInput {
-  productId: string | null;
-  customName?: string;
+  productId: string;
   quantity: number;
   boxPrice?: number | null;
-  components?: { itemId: string; quantity: number }[];
+  components?: ComponentInput[];
 }
 
-/** سعر بيع البنود بالقروش (إذا أدخلت الفتاة سعر البوكس يُؤخذ عن كل بوكس، وإلا من مكونات المخزون — والمنتج الإضافي بلا سعر = 0) */
-const resolvedExitCents = (lines: { productId: string | null; quantity: number; boxPrice: number | null; components: { itemId: string; quantity: number | string }[] }[], items: Map<string, ItemRow>) =>
+/** سعر بيع البنود بالقروش (إذا وُجد boxPrice يُؤخذ عن كل بوكس، وإلا من مكونات المخزون + أسعار المحتويات الإضافية) */
+const resolvedExitCents = (lines: { quantity: number; boxPrice: number | null; components: ResolvedComponent[] }[], items: Map<string, ItemRow>) =>
   lines.reduce(
     (acc, l) =>
       acc +
       (l.boxPrice !== null
         ? l.quantity * toCents(l.boxPrice)
-        : l.productId === null
-          ? 0
-          : orderSellCents([{ quantity: l.quantity, components: l.components.map((c) => ({ id: c.itemId, itemId: c.itemId, quantity: c.quantity, item: items.get(c.itemId)! })) }])),
+        : orderSellCents([
+            {
+              quantity: l.quantity,
+              components: l.components
+                .filter((c): c is { itemId: string; quantity: number | string } => c.itemId !== null)
+                .map((c) => ({ id: c.itemId, itemId: c.itemId, quantity: c.quantity, item: items.get(c.itemId)! })),
+            },
+          ]) + customComponentsCents([{ quantity: l.quantity, components: l.components }])),
     0
   );
 
 /**
  * يحوّل بنود الطلب إلى بنود جاهزة للحفظ:
- * - المنتج الثابت: المحتويات المرسلة (تعديل الفتاة) بعد التحقق من الأصناف، وإلا نسخة من المنتج الثابت.
- * - المنتج الإضافي خارج المخزون (`productId === null`): اسم وسعر اختياري فقط، بلا أي ارتباط بمخزون.
+ * - المنتج الثابت: المحتويات المرسلة (بما فيها أي محتوى إضافي خارج المخزون) بعد التحقق من أصناف المخزون، وإلا نسخة من المنتج الثابت.
  */
 async function resolveLines(tx: Tx, products: LoadedProducts, input: LineInput[]) {
   const wanted = new Set<string>();
   for (const l of input) {
-    if (!l.productId) continue;
     const p = products.get(l.productId)!;
     // تحميل مكونات المنتج الثابت الأصلية ومكونات السطر المختارة معاً حتى لا يُفقد removePrice عند حذف صنف
     for (const c of p.components) wanted.add(c.itemId);
-    if (l.components) for (const c of l.components) wanted.add(c.itemId);
+    if (l.components) {
+      for (const c of l.components) if (c.itemId) wanted.add(c.itemId);
+    }
   }
   const rows = wanted.size > 0 ? await tx.inventoryItem.findMany({ where: { id: { in: [...wanted] } }, select: agentItemSelect }) : [];
   const items = new Map(rows.map((i) => [i.id, i]));
@@ -255,21 +285,17 @@ async function resolveLines(tx: Tx, products: LoadedProducts, input: LineInput[]
     rows.map((i) => [i.id, { addPriceCents: toCents(i.addPrice), removePriceCents: toCents(i.removePrice) }])
   );
   const lines: ResolvedLine[] = input.map((l) => {
-    if (!l.productId) {
-      return {
-        productId: null,
-        productName: l.customName!.trim(),
-        quantity: l.quantity,
-        boxPrice: l.boxPrice ?? null,
-        components: [],
-      };
-    }
     const p = products.get(l.productId)!;
     const defaultItemIds = new Set(p.components.map((c) => c.itemId));
-    const components: ResolvedLine["components"] = l.components
-      ? l.components.map((c) => ({ itemId: c.itemId, quantity: c.quantity }))
+    const components: ResolvedComponent[] = l.components
+      ? l.components.map((c) =>
+          c.itemId !== null
+            ? { itemId: c.itemId, quantity: c.quantity }
+            : { itemId: null, customName: c.customName, quantity: c.quantity, customPrice: c.customPrice }
+        )
       : p.components.map((c) => ({ itemId: c.itemId, quantity: c.quantity.toString() }));
     for (const c of components) {
+      if (c.itemId === null) continue;
       const item = items.get(c.itemId);
       if (!item) throw notFound(`أحد أصناف «${p.name}» غير موجود`);
       // الأصناف المؤرشفة تُرفض فقط إذا أضافتها الفتاة؛ نسخة المنتج الثابت الأصلية تمر كما كانت
@@ -298,16 +324,32 @@ const linesCreate = (lines: ResolvedLine[]) =>
     productName: l.productName,
     quantity: l.quantity,
     boxPrice: l.boxPrice === null ? null : centsToDecimalString(toCents(l.boxPrice)),
-    components: { create: l.components.map((c) => ({ itemId: c.itemId, quantity: c.quantity })) },
+    components: {
+      create: l.components.map((c) =>
+        c.itemId !== null
+          ? { itemId: c.itemId, quantity: c.quantity }
+          : {
+              itemId: null,
+              customName: c.customName,
+              customPrice: c.customPrice === null ? null : centsToDecimalString(toCents(c.customPrice)),
+              quantity: c.quantity,
+            }
+      ),
+    },
   }));
 
-/** سعر الخروج للأوردر المحفوظ حالياً بالقروش (يدعم سعر البوكس المخصص أو التقدير التلقائي من المكونات) */
+/** سعر الخروج للأوردر المحفوظ حالياً بالقروش (يدعم سعر البوكس المخصص أو التقدير التلقائي من المكونات + المحتوى الإضافي) */
 const storedLinesExitCents = (lines: LineRow[]) =>
-  lines.reduce(
-    (acc, l) =>
-      acc + (l.boxPrice !== null ? l.quantity * toCents(l.boxPrice) : orderSellCents([{ quantity: l.quantity, components: effectiveComponents(l) }])),
-    0
-  );
+  lines.reduce((acc, l) => {
+    const comps = effectiveComponents(l);
+    return (
+      acc +
+      (l.boxPrice !== null
+        ? l.quantity * toCents(l.boxPrice)
+        : orderSellCents([{ quantity: l.quantity, components: comps }]) +
+          customComponentsCents([{ quantity: l.quantity, components: comps }]))
+    );
+  }, 0);
 
 async function getOwnOrder(agentId: string, rawId: unknown) {
   const o = await prisma().agentOrder.findFirst({ where: { id: idOf(rawId), agentId }, include: agentOrderInclude });
@@ -593,6 +635,8 @@ agentRouter.get(
                   select: {
                     id: true,
                     itemId: true,
+                    customName: true,
+                    customPrice: true,
                     quantity: true,
                     unitCostSnapshot: true,
                     unitSellSnapshot: true,
@@ -734,7 +778,12 @@ async function updateDraftAgentOrder(
               quantity: l.quantity,
               boxPrice: l.boxPrice,
               components: {
-                create: l.productId ? effectiveComponents(l).map((c) => ({ itemId: c.itemId, quantity: c.quantity })) : [],
+                create: effectiveComponents(l).map((c) => ({
+                  itemId: c.itemId,
+                  customName: "customName" in c ? c.customName : null,
+                  customPrice: "customPrice" in c ? c.customPrice : null,
+                  quantity: c.quantity,
+                })),
               },
             },
           });
@@ -811,7 +860,7 @@ async function exportAgentOrder(actorId: string, orderId: string, restrictToAgen
       tx,
       order.lines.map((l) => l.productId).filter((v): v is string => v !== null)
     );
-    if (order.lines.some((l) => l.productId === null && l.components.length > 0)) {
+    if (order.lines.some((l) => l.productId === null)) {
       throw badRequest(`الأوردر ${order.waybill} يحتوي منتجاً لم يعد موجوداً`);
     }
     const dup = await tx.salesOrder.findFirst({ where: { waybill: { equals: order.waybill, mode: "insensitive" } }, select: { id: true } });
@@ -835,24 +884,21 @@ async function exportAgentOrder(actorId: string, orderId: string, restrictToAgen
         ...(order.shippingPrice !== null ? { shippingPrice: order.shippingPrice } : {}),
         lines: {
           create: order.lines.map((l) => {
-            if (l.productId === null) {
-              // منتج إضافي خارج المخزون: يُنسخ باسمه وسعره الاختياري بلا أي مكوّنات مخزنية
-              return {
-                productId: null,
-                productName: l.productName,
-                quantity: l.quantity,
-                boxPrice: l.boxPrice,
-                components: { create: [] },
-              };
-            }
-            const p = products.get(l.productId)!;
-            // تُنسخ محتويات البوكس كما عدّلتها الفتاة (مع سعر البوكس الذي أدخلته إن وُجد)
+            const p = products.get(l.productId!)!;
+            // تُنسخ محتويات البوكس كما عدّلتها الفتاة (بما في ذلك المحتويات الإضافية خارج المخزون)
             return {
               productId: p.id,
               productName: p.name,
               quantity: l.quantity,
               boxPrice: l.boxPrice,
-              components: { create: effectiveComponents(l).map((c) => ({ itemId: c.itemId, quantity: c.quantity })) },
+              components: {
+                create: effectiveComponents(l).map((c) => ({
+                  itemId: c.itemId,
+                  customName: "customName" in c ? c.customName : null,
+                  customPrice: "customPrice" in c ? c.customPrice : null,
+                  quantity: c.quantity,
+                })),
+              },
             };
           }),
         },

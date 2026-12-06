@@ -8,7 +8,7 @@ import { badRequest, conflict, forbidden, notFound } from "../utils/httpError.js
 import { isSalesRole, isSalesRouteAllowed } from "../utils/inventoryAccess.js";
 import { num2, num3 } from "../utils/inventorySerialize.js";
 import { handleLowStockTransition, type LowStockTransition } from "../utils/inventoryLowStock.js";
-import { orderSellCents, salesOrderInclude, salesProductInclude, serializeSalesOrder, serializeSalesProduct } from "../utils/salesSerialize.js";
+import { customComponentsCents, orderSellCents, salesOrderInclude, salesProductInclude, serializeSalesOrder, serializeSalesProduct } from "../utils/salesSerialize.js";
 import { centsToDecimalString, toCents } from "../utils/agentMath.js";
 import { lockItems, neededByItem, orderLabel, restoreOrderStock } from "../utils/salesStock.js";
 import {
@@ -148,6 +148,7 @@ async function deductStock(tx: Tx, order: Awaited<ReturnType<typeof getOrder>>, 
   // تثبيت التكلفة وسعر البيع وقت التنفيذ حتى لا تتغير الأرقام لو تغيّرت أسعار المخزون لاحقاً
   for (const line of order.lines) {
     for (const c of line.components) {
+      if (!c.itemId) continue;
       const item = byId.get(c.itemId)!;
       await tx.salesOrderComponent.update({
         where: { id: c.id },
@@ -164,10 +165,10 @@ async function applyStatus(tx: Tx, orderId: string, target: SalesOrderStatus, us
   const wantDeducted = DEDUCTING.has(target);
   let transitions: LowStockTransition[] = [];
 
-  // التالف: يُحدَّد عند مرتجع أوردر خُصمت مكوناته فقط، ولا يعود للمخزون
+  // التالف: يُحدَّد عند مرتجع أوردر خُصمت مكوناته فقط، ولا يعود للمخزون (ولا يشمل المحتويات الإضافية خارج المخزون)
   const damaged = new Set(damagedIds);
   if (damaged.size > 0) {
-    const own = new Set(order.lines.flatMap((l) => l.components.map((c) => c.id)));
+    const own = new Set(order.lines.flatMap((l) => l.components.filter((c) => c.itemId !== null).map((c) => c.id)));
     if ([...damaged].some((id) => !own.has(id))) throw badRequest("أحد المكونات التالفة لا يخص هذا الأوردر");
     if (target !== "RETURNED" || !order.stockDeducted) throw badRequest("تحديد التالف متاح عند إرجاع أوردر تم تنفيذه فقط");
   }
@@ -657,7 +658,7 @@ salesRouter.post(
 
       const damaged = new Set(body.damagedComponentIds);
       if (damaged.size > 0) {
-        const own = new Set(cur.lines.flatMap((l) => l.components.map((c) => c.id)));
+        const own = new Set(cur.lines.flatMap((l) => l.components.filter((c) => c.itemId !== null).map((c) => c.id)));
         if ([...damaged].some((id) => !own.has(id))) throw badRequest("أحد المكونات التالفة لا يخص هذا الأوردر");
         if (!cur.stockDeducted) throw badRequest("تحديد التالف متاح عند إلغاء أوردر تم تنفيذه فقط");
       }
@@ -835,7 +836,7 @@ async function reconcileExecutedOrderStock(
 
   for (const line of afterOrder.lines) {
     for (const c of line.components) {
-      if (c.unitCostSnapshot !== null && c.unitSellSnapshot !== null) continue;
+      if (!c.itemId || (c.unitCostSnapshot !== null && c.unitSellSnapshot !== null)) continue;
       const item = byId.get(c.itemId);
       if (!item) continue;
       await tx.salesOrderComponent.update({
@@ -868,13 +869,18 @@ async function syncLinkedAgentOrderLines(tx: Tx, salesOrderId: string) {
         quantity: sl.quantity,
         boxPrice: sl.boxPrice,
         components: {
-          create: sl.components.map((c) => ({ itemId: c.itemId, quantity: c.quantity })),
+          create: sl.components.map((c) => ({
+            itemId: c.itemId,
+            customName: c.customName,
+            customPrice: c.customPrice,
+            quantity: c.quantity,
+          })),
         },
       },
     });
   }
   const exitCents = so.lines.reduce(
-    (acc, l) => acc + (l.boxPrice !== null ? l.quantity * toCents(l.boxPrice) : orderSellCents([l])),
+    (acc, l) => acc + (l.boxPrice !== null ? l.quantity * toCents(l.boxPrice) : orderSellCents([l]) + customComponentsCents([l])),
     0
   );
   const sellPriceStr = centsToDecimalString(exitCents);
@@ -915,9 +921,13 @@ async function withEditableOrder<T>(
   return res.order;
 }
 
-const compSignature = (list: { itemId: string; quantity: { toString(): string } | number }[]) =>
+const compSignature = (list: { itemId: string | null; customName?: string | null; customPrice?: { toString(): string } | number | null; quantity: { toString(): string } | number }[]) =>
   list
-    .map((c) => `${c.itemId}:${num3(c.quantity)}`)
+    .map((c) =>
+      c.itemId
+        ? `i:${c.itemId}:${num3(c.quantity)}`
+        : `c:${(c.customName ?? "").trim().toLowerCase()}:${c.customPrice ?? "null"}:${num3(c.quantity)}`
+    )
     .sort()
     .join(",");
 
@@ -932,7 +942,7 @@ salesRouter.post(
     const order = await withEditableOrder(req.params.id, req.user!, `إضافة منتج ${product.name}`, async (tx, orderId, cur) => {
       const candidates = await tx.salesOrderLine.findMany({
         where: { orderId, productId: product.id },
-        select: { id: true, quantity: true, components: { select: { itemId: true, quantity: true } } },
+        select: { id: true, quantity: true, components: { select: { itemId: true, customName: true, customPrice: true, quantity: true } } },
       });
       // لا ندمج بنداً قياسياً مع بند عُدِّلت محتوياته (سواء من الفتاة أو منفّذ الأوردرات)
       const sameLine = candidates.find((l) => compSignature(l.components) === stdSig);
@@ -997,12 +1007,9 @@ salesRouter.post(
     const order = await withEditableOrder(req.params.id, req.user!, "إضافة مكوّن للأوردر", async (tx, orderId) => {
       const line = await tx.salesOrderLine.findFirst({
         where: { id: lineId, orderId },
-        select: { id: true, productId: true, _count: { select: { components: true } } },
+        select: { id: true },
       });
       if (!line) throw notFound("البند غير موجود");
-      if (line.productId === null && line._count.components === 0) {
-        throw badRequest("هذا منتج إضافي خارج المخزون ولا يرتبط بمكوّنات مخزون");
-      }
       const same = await tx.salesOrderComponent.findFirst({ where: { lineId: line.id, itemId: body.itemId } });
       if (same) {
         const merged = round3(num3(same.quantity) + body.quantity);

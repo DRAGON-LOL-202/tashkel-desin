@@ -120,7 +120,7 @@ function componentsSheet(orders: SalesOrder[]): XlsxSheet {
           { v: SALES_STATUS_META[o.status].label, s: "center" },
           { v: l.productName, s: "text" },
           { v: l.quantity, s: "center" },
-          { v: c.itemName, s: "boldText" },
+          { v: c.isCustom ? `${c.itemName} (خارج المخزون)` : c.itemName, s: "boldText" },
           { v: qty, s: "number" },
           { v: c.unit, s: "center" },
           { v: unitCost, s: "number" },

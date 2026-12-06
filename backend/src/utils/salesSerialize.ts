@@ -25,30 +25,51 @@ const fromCents = (c: number) => Math.round(c) / 100;
 
 interface ComponentLike {
   id: string;
-  itemId: string;
+  itemId: string | null;
+  customName?: string | null;
+  customPrice?: { toString(): string } | null;
   quantity: { toString(): string };
   unitCostSnapshot?: { toString(): string } | null;
   unitSellSnapshot?: { toString(): string } | null;
   damaged?: boolean;
-  item: { name: string; unit: string; unitPrice: { toString(): string }; sellPrice: { toString(): string }; quantity: { toString(): string }; isActive: boolean };
+  item: { name: string; unit: string; unitPrice: { toString(): string }; sellPrice: { toString(): string }; quantity: { toString(): string }; isActive: boolean } | null;
 }
 
 function serializeComponent(c: ComponentLike) {
   const quantity = num3(c.quantity);
+  if (!c.itemId || !c.item) {
+    const customPrice = c.customPrice != null ? num2(c.customPrice) : null;
+    return {
+      id: c.id,
+      itemId: null as string | null,
+      itemName: c.customName ?? "محتوى إضافي",
+      unit: "قطعة",
+      quantity,
+      unitCost: 0,
+      unitSell: customPrice ?? 0,
+      customPrice,
+      available: 0,
+      itemActive: true,
+      damaged: false,
+      isCustom: true,
+    };
+  }
   // بعد التنفيذ تُثبَّت الأسعار؛ قبله تُقرأ حيّة من المخزون
   const unitCost = c.unitCostSnapshot != null ? num2(c.unitCostSnapshot) : num2(c.item.unitPrice);
   const unitSell = c.unitSellSnapshot != null ? num2(c.unitSellSnapshot) : num2(c.item.sellPrice);
   return {
     id: c.id,
-    itemId: c.itemId,
+    itemId: c.itemId as string | null,
     itemName: c.item.name,
     unit: c.item.unit,
     quantity,
     unitCost,
     unitSell,
+    customPrice: null as number | null,
     available: num3(c.item.quantity),
     itemActive: c.item.isActive,
     damaged: c.damaged === true,
+    isCustom: false,
   };
 }
 
@@ -62,15 +83,36 @@ function sumUnits(components: ReturnType<typeof serializeComponent>[]) {
   return { costCents: cost, sellCents: sell };
 }
 
-function stripComponentMoney<T extends { unitCost: number; unitSell: number }>(c: T): Omit<T, "unitCost" | "unitSell"> {
-  const { unitCost: _uc, unitSell: _us, ...rest } = c;
+function stripComponentMoney<T extends { unitCost: number; unitSell: number; customPrice?: number | null }>(
+  c: T
+): Omit<T, "unitCost" | "unitSell" | "customPrice"> {
+  const { unitCost: _uc, unitSell: _us, customPrice: _cp, ...rest } = c;
   return rest;
 }
 
-/** مجموع سعر بيع أوردر بالقروش بنفس معادلة نظام المبيعات: حيّ من المخزون قبل التنفيذ، ومثبَّت بعده (unitSellSnapshot) */
+/** مجموع سعر بيع مكونات المخزون في الأوردر بالقروش (بدون المحتوى الإضافي خارج المخزون): حيّ من المخزون قبل التنفيذ، ومثبَّت بعده */
 export function orderSellCents(lines: { quantity: number; components: ComponentLike[] }[]): number {
   let total = 0;
-  for (const l of lines) total += sumUnits(l.components.map(serializeComponent)).sellCents * l.quantity;
+  for (const l of lines) {
+    total += sumUnits(l.components.filter((c) => c.itemId !== null && c.item !== null).map(serializeComponent)).sellCents * l.quantity;
+  }
+  return total;
+}
+
+/** مجموع أسعار المحتويات الإضافية خارج المخزون (ذات السعر المحدد) بالقروش */
+export function customComponentsCents(
+  lines: { quantity: number; components: { itemId: string | null; quantity: { toString(): string } | number | string; customPrice?: { toString(): string } | number | string | null }[] }[]
+): number {
+  let total = 0;
+  for (const l of lines) {
+    let unitCustomCents = 0;
+    for (const c of l.components) {
+      if (c.itemId !== null || c.customPrice === null || c.customPrice === undefined) continue;
+      const qtyMilli = Math.round(num3(c.quantity) * 1000);
+      unitCustomCents += Math.round((qtyMilli * toCents(Number(c.customPrice.toString()))) / 1000);
+    }
+    total += unitCustomCents * l.quantity;
+  }
   return total;
 }
 
@@ -111,13 +153,11 @@ export function serializeSalesOrder(o: SalesOrderRow, opts?: { hideMoney?: boole
 
   const lines = o.lines.map((l) => {
     const rawComponents = l.components.map(serializeComponent);
-    const isCustomExtra = l.productId === null && rawComponents.length === 0;
     const unit = sumUnits(rawComponents);
-    const customUnitSellCents = isCustomExtra && l.boxPrice != null ? toCents(num2(l.boxPrice)) : null;
-    const effectiveUnitSellCents = customUnitSellCents ?? unit.sellCents;
     costCents += unit.costCents * l.quantity;
-    sellCents += effectiveUnitSellCents * l.quantity;
+    sellCents += unit.sellCents * l.quantity;
     for (const c of rawComponents) {
+      if (!c.itemId) continue;
       if (c.damaged) damagedCents += toCents(calcTotalValue(c.quantity, c.unitCost)) * l.quantity;
       const cur = needsMilli.get(c.itemId) ?? { name: c.itemName, unit: c.unit, available: c.available, active: c.itemActive, milli: 0 };
       cur.milli += Math.round(c.quantity * 1000) * l.quantity;
@@ -129,7 +169,6 @@ export function serializeSalesOrder(o: SalesOrderRow, opts?: { hideMoney?: boole
         productId: l.productId,
         productName: l.productName,
         quantity: l.quantity,
-        isCustom: isCustomExtra,
         components: rawComponents.map(stripComponentMoney),
       };
     }
@@ -138,12 +177,11 @@ export function serializeSalesOrder(o: SalesOrderRow, opts?: { hideMoney?: boole
       productId: l.productId,
       productName: l.productName,
       quantity: l.quantity,
-      isCustom: isCustomExtra,
       components: rawComponents,
       costPerUnit: fromCents(unit.costCents),
-      sellPerUnit: fromCents(effectiveUnitSellCents),
+      sellPerUnit: fromCents(unit.sellCents),
       totalCost: fromCents(unit.costCents * l.quantity),
-      totalSell: fromCents(effectiveUnitSellCents * l.quantity),
+      totalSell: fromCents(unit.sellCents * l.quantity),
     };
   });
 

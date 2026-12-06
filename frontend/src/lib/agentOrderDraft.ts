@@ -3,17 +3,16 @@
  * على الهاتف (مثل نسخ العنوان من واتساب) أو إعادة تحميل التطبيق المثبّت (PWA).
  */
 export interface StoredCompDraft {
-  itemId: string;
+  kind: "inventory" | "custom";
+  itemId: string | null;
   itemName: string;
   unit: string;
   quantity: string;
+  customPrice: string;
 }
 
 export interface StoredLineDraft {
-  kind: "product" | "custom";
   productId: string;
-  customName: string;
-  customPrice: string;
   quantity: string;
   legacyBoxPrice: number | null;
   components: StoredCompDraft[];
@@ -55,8 +54,8 @@ export function hasMeaningfulDraftData(d: StoredOrderDraft | null | undefined): 
   }
   return d.lines.some(
     (l) =>
-      (l.kind === "custom" && (l.customName.trim() !== "" || l.customPrice.trim() !== "")) ||
-      (l.kind === "product" && l.productId !== "")
+      l.productId !== "" ||
+      l.components.some((c) => c.kind === "custom" && (c.itemName.trim() !== "" || c.customPrice.trim() !== ""))
   );
 }
 
@@ -83,13 +82,22 @@ export function loadOrderDraft(key: string | undefined): StoredOrderDraft | null
       deposit: typeof parsed.deposit === "string" ? parsed.deposit : "",
       notes: typeof parsed.notes === "string" ? parsed.notes : "",
       lines: parsed.lines.map((l) => ({
-        kind: l.kind === "custom" ? "custom" : "product",
         productId: typeof l.productId === "string" ? l.productId : "",
-        customName: typeof l.customName === "string" ? l.customName : "",
-        customPrice: typeof l.customPrice === "string" ? l.customPrice : "",
         quantity: typeof l.quantity === "string" ? l.quantity : "1",
         legacyBoxPrice: typeof l.legacyBoxPrice === "number" ? l.legacyBoxPrice : null,
-        components: Array.isArray(l.components) ? l.components : [],
+        components: Array.isArray(l.components)
+          ? l.components.map((c) => {
+              const isCustom = c.kind === "custom" || c.itemId === null;
+              return {
+                kind: isCustom ? "custom" : "inventory",
+                itemId: isCustom ? null : typeof c.itemId === "string" ? c.itemId : "",
+                itemName: typeof c.itemName === "string" ? c.itemName : "",
+                unit: typeof c.unit === "string" ? c.unit : "قطعة",
+                quantity: typeof c.quantity === "string" ? c.quantity : "1",
+                customPrice: typeof c.customPrice === "string" ? c.customPrice : "",
+              };
+            })
+          : [],
         open: Boolean(l.open),
       })),
       updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : Date.now(),

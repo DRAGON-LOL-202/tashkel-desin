@@ -6,7 +6,7 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { badRequest, conflict, notFound } from "../utils/httpError.js";
 import { centsToDecimalString, fromCents, generalAccounts, matchesBucket, summarize, toCents, BUCKETS, type AccountingRow, type Bucket } from "../utils/agentMath.js";
 import { num2, num3 } from "../utils/inventorySerialize.js";
-import { itemSelect, orderSellCents } from "../utils/salesSerialize.js";
+import { itemSelect, orderSellCents, customComponentsCents } from "../utils/salesSerialize.js";
 import { accountantStatusSchema, extraDepositSchema, returnFlagSchema, shippingPriceSchema } from "../validators/agent.js";
 
 // متابعة أوردرات المبيعات + حسابات الفتيات. للمحاسب (SALES_ACCOUNTANT) والإدارة.
@@ -51,15 +51,15 @@ type Row = Prisma.SalesOrderGetPayload<{ include: typeof include }>;
 
 const FOLLOW_STATUSES = ["EXECUTED", "SHIPPED", "DELIVERED", "RETURNED"] as const;
 
-/** سعر الخروج للأوردر بالقروش: إن أدخلت الفتاة سعر البوكس يُحسب من سعرها، وإلا يتبع سعر الخروج من المخزون */
+/** سعر الخروج للأوردر بالقروش: إن أدخلت الفتاة سعر البوكس يُحسب من سعرها، وإلا يتبع سعر الخروج من المخزون + المحتوى الإضافي */
 function orderExitCents(o: Pick<Row, "lines">) {
   if (o.lines.some((l) => l.boxPrice !== null)) {
     return o.lines.reduce(
-      (acc, l) => acc + (l.boxPrice !== null ? l.quantity * toCents(l.boxPrice) : orderSellCents([l])),
+      (acc, l) => acc + (l.boxPrice !== null ? l.quantity * toCents(l.boxPrice) : orderSellCents([l]) + customComponentsCents([l])),
       0
     );
   }
-  return orderSellCents(o.lines);
+  return orderSellCents(o.lines) + customComponentsCents(o.lines);
 }
 
 const rowOf = (o: Row): AccountingRow => ({
@@ -100,12 +100,27 @@ function serialize(o: Row) {
       quantity: l.quantity,
       boxPrice: l.boxPrice === null ? null : Number(l.boxPrice.toString()),
       lineTotal: l.boxPrice === null ? null : fromCents(l.quantity * toCents(l.boxPrice)),
-      components: l.components.map((c) => ({
-        itemId: c.itemId,
-        itemName: c.item.name,
-        unit: c.item.unit,
-        quantity: num3(c.quantity),
-      })),
+      components: l.components.map((c) => {
+        if (!c.itemId || !c.item) {
+          return {
+            id: c.id,
+            itemId: null,
+            itemName: c.customName ?? "محتوى إضافي",
+            unit: "قطعة",
+            quantity: num3(c.quantity),
+            isCustom: true,
+            customPrice: c.customPrice === null ? null : Number(c.customPrice.toString()),
+          };
+        }
+        return {
+          id: c.id,
+          itemId: c.itemId,
+          itemName: c.item.name,
+          unit: c.item.unit,
+          quantity: num3(c.quantity),
+          isCustom: false,
+        };
+      }),
     })),
     sellPrice: fromCents(exitCents),
     inventorySellPrice: fromCents(invCents),

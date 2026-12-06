@@ -5,7 +5,7 @@ import { round3 } from "../validators/inventory.js";
 
 export type StockOrderLineComponent = {
   id: string;
-  itemId: string;
+  itemId: string | null;
   quantity: { toString(): string };
 };
 
@@ -26,7 +26,7 @@ export function neededByItem(order: Pick<StockOrderShape, "lines">, skip?: Set<s
   const needs = new Map<string, number>();
   for (const l of order.lines) {
     for (const c of l.components) {
-      if (skip?.has(c.id)) continue; // مكوّن تالف: لا يُحتسب ضمن ما يعود للمخزون
+      if (!c.itemId || skip?.has(c.id)) continue; // محتوى خارج المخزون أو مكوّن تالف: لا يُحتسب ضمن حركة المخزون
       needs.set(c.itemId, (needs.get(c.itemId) ?? 0) + Math.round(num3(c.quantity) * 1000) * l.quantity);
     }
   }

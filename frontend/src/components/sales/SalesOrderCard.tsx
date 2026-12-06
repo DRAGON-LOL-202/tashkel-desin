@@ -388,9 +388,7 @@ export function SalesOrderCard({ order, index, showDate, products, closers, onPa
                     </button>
                   )}
                 </div>
-                {line.isCustom || (line.productId === null && line.components.length === 0) ? (
-                  <p className="mt-1.5 text-[11px] text-muted">منتج إضافي (خارج المخزون)</p>
-                ) : editable ? (
+                {editable ? (
                   <OrderComponentsEditor
                     line={line}
                     items={items}
@@ -403,14 +401,22 @@ export function SalesOrderCard({ order, index, showDate, products, closers, onPa
                 ) : (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {line.components.map((c) => {
-                      const short = !order.stockDeducted && shortItems.has(c.itemId);
+                      const isCustom = Boolean(c.isCustom) || c.itemId === null;
+                      const short = !isCustom && !order.stockDeducted && c.itemId !== null && shortItems.has(c.itemId);
                       return (
                         <span
                           key={c.id}
-                          className={`rounded-full border px-2 py-0.5 text-[11px] ${short || c.damaged ? "border-problem/50 text-problem" : "border-border text-muted"}`}
-                          title={order.stockDeducted ? undefined : `المتاح في المخزون: ${fmtQty(c.available)} ${c.unit}`}
+                          className={`rounded-full border px-2 py-0.5 text-[11px] ${
+                            short || c.damaged
+                              ? "border-problem/50 text-problem"
+                              : isCustom
+                                ? "border-primary-deep/40 bg-primary/10 text-primary-deep"
+                                : "border-border text-muted"
+                          }`}
+                          title={isCustom ? "محتوى إضافي خارج المخزون" : order.stockDeducted ? undefined : `المتاح في المخزون: ${fmtQty(c.available)} ${c.unit}`}
                         >
                           {c.itemName} × {fmtQty(c.quantity * line.quantity)}
+                          {isCustom && " (خارج المخزون)"}
                           {c.damaged && " (تالف)"}
                         </span>
                       );

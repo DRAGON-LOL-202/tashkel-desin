@@ -18,71 +18,103 @@ const componentQty = z
   .max(100_000, "كمية المحتوى كبيرة جداً")
   .refine((v) => Math.abs(v * 1000 - Math.round(v * 1000)) < 1e-6, "كمية المحتوى بحد أقصى 3 خانات عشرية");
 
-const customName = z.string().trim().min(1, "اسم المنتج الإضافي مطلوب").max(120, "اسم المنتج طويل جداً");
+const customCompName = z.string().trim().min(1, "اسم المحتوى الإضافي مطلوب").max(120, "اسم المحتوى طويل جداً");
 
-const lineSchema = z
+const componentSchema = z
   .object({
-    productId: id.nullable().optional(),
-    customName: customName.optional(),
-    quantity: lineQty.default(1),
-    // سعر البوكس أو المنتج الإضافي (اختياري؛ في المنتج الإضافي خارج المخزون قد يُترك فارغاً ويُحدَّد لاحقاً)
-    boxPrice: money.nullable().optional(),
-    // اختياري: محتويات هذا البوكس بعد تعديل الفتاة. إن غابت تُنسخ محتويات المنتج الثابت كما هي.
-    components: z
-      .array(z.object({ itemId: id, quantity: componentQty }), { message: "محتويات البوكس غير صالحة" })
-      .min(1, "البوكس يحتاج محتوى واحداً على الأقل")
-      .max(60, "محتويات البوكس كثيرة جداً")
-      .optional(),
+    itemId: id.nullable().optional(),
+    customName: customCompName.optional(),
+    quantity: componentQty,
+    // سعر اختياري للمحتوى الإضافي خارج المخزون (قد يُترك فارغاً عند الإضافة ويُعدَّل لاحقاً)
+    customPrice: money.nullable().optional(),
   })
-  .superRefine((l, ctx) => {
-    const hasProd = typeof l.productId === "string" && l.productId.length > 0;
-    const hasCustom = typeof l.customName === "string" && l.customName.length > 0;
-    if (!hasProd && !hasCustom) {
-      ctx.addIssue({ code: "custom", message: "اختر بوكساً أو أدخل اسم المنتج الإضافي" });
+  .superRefine((c, ctx) => {
+    const hasItem = typeof c.itemId === "string" && c.itemId.length > 0;
+    const hasCustom = typeof c.customName === "string" && c.customName.length > 0;
+    if (!hasItem && !hasCustom) {
+      ctx.addIssue({ code: "custom", message: "اختر صنفاً من المخزون أو أدخل اسم المحتوى الإضافي" });
     }
-    if (!hasProd && l.components && l.components.length > 0) {
-      ctx.addIssue({ code: "custom", message: "المنتج الإضافي خارج المخزون لا يرتبط بمكوّنات مخزون" });
+    if (hasItem && hasCustom) {
+      ctx.addIssue({ code: "custom", message: "لا يمكن الجمع بين صنف مخزون ومحتوى إضافي خارج المخزون في نفس السطر" });
     }
   });
+
+export type NormalizedAgentComponentInput =
+  | { itemId: string; quantity: number }
+  | { itemId: null; customName: string; quantity: number; customPrice: number | null };
+
+const lineSchema = z.object({
+  productId: id,
+  quantity: lineQty.default(1),
+  // اختياري في السيرفر: عندما يملك المنتج سعراً ثابتاً يتجاهل السيرفر هذا الحقل تماماً ويحسب السعر من السعر الثابت وتعديلات الأصناف
+  boxPrice: money.nullable().optional(),
+  // اختياري: محتويات هذا البوكس بعد تعديل الفتاة. إن غابت تُنسخ محتويات المنتج الثابت كما هي.
+  components: z
+    .array(componentSchema, { message: "محتويات البوكس غير صالحة" })
+    .min(1, "البوكس يحتاج محتوى واحداً على الأقل")
+    .max(60, "محتويات البوكس كثيرة جداً")
+    .optional(),
+});
 
 const lines = z
   .array(lineSchema, { message: "أضف منتجاً واحداً على الأقل" })
   .min(1, "أضف منتجاً واحداً على الأقل")
   .max(20, "عدد المنتجات كبير جداً")
   .transform((list) => {
-    // نفس الصنف مكرر داخل بوكس واحد: تُجمع كمياته. ونفس البوكس بنفس المحتويات والسعر يُدمج في بند واحد؛ والمنتج الإضافي بنفس الاسم والسعر يُدمج كذلك.
+    // نفس الصنف أو المحتوى الإضافي المكرر داخل بوكس واحد: تُجمع كمياته. ونفس البوكس بنفس المحتويات والسعر يُدمج في بند واحد.
     const merged = new Map<
       string,
-      { productId: string | null; customName?: string; quantity: number; boxPrice?: number | null; components?: { itemId: string; quantity: number }[] }
+      { productId: string; quantity: number; boxPrice?: number | null; components?: NormalizedAgentComponentInput[] }
     >();
     for (const l of list) {
-      if (l.productId) {
-        let components: { itemId: string; quantity: number }[] | undefined;
-        if (l.components) {
-          const byItem = new Map<string, number>();
-          for (const c of l.components) byItem.set(c.itemId, Math.round(((byItem.get(c.itemId) ?? 0) + c.quantity) * 1000) / 1000);
-          components = [...byItem].map(([itemId, quantity]) => ({ itemId, quantity })).sort((a, b) => (a.itemId < b.itemId ? -1 : a.itemId > b.itemId ? 1 : 0));
+      let components: NormalizedAgentComponentInput[] | undefined;
+      if (l.components) {
+        const byItem = new Map<string, number>();
+        const byCustom = new Map<string, { customName: string; quantity: number; customPrice: number | null }>();
+        for (const c of l.components) {
+          if (typeof c.itemId === "string" && c.itemId.length > 0) {
+            byItem.set(c.itemId, Math.round(((byItem.get(c.itemId) ?? 0) + c.quantity) * 1000) / 1000);
+          } else {
+            const cname = c.customName!.trim();
+            const priceVal = c.customPrice ?? null;
+            const priceKey = priceVal === null ? "null" : String(Math.round(priceVal * 100));
+            const cKey = `${cname.toLowerCase()}|${priceKey}`;
+            const curCustom = byCustom.get(cKey);
+            if (curCustom) {
+              curCustom.quantity = Math.round((curCustom.quantity + c.quantity) * 1000) / 1000;
+            } else {
+              byCustom.set(cKey, { customName: cname, quantity: c.quantity, customPrice: priceVal });
+            }
+          }
         }
-        const priceKey = l.boxPrice == null ? "auto" : String(Math.round(l.boxPrice * 100));
-        const key = `${l.productId}|${priceKey}|${components ? components.map((c) => `${c.itemId}:${c.quantity}`).join(",") : "default"}`;
-        const cur = merged.get(key);
-        if (cur) cur.quantity = Math.min(cur.quantity + l.quantity, 1000);
-        else {
-          merged.set(key, {
-            productId: l.productId,
-            quantity: l.quantity,
-            ...(l.boxPrice != null ? { boxPrice: l.boxPrice } : {}),
-            ...(components ? { components } : {}),
-          });
-        }
-      } else {
-        const name = l.customName!.trim();
-        const priceVal = l.boxPrice ?? null;
-        const priceKey = priceVal === null ? "null" : String(Math.round(priceVal * 100));
-        const key = `custom|${name.toLowerCase()}|${priceKey}`;
-        const cur = merged.get(key);
-        if (cur) cur.quantity = Math.min(cur.quantity + l.quantity, 1000);
-        else merged.set(key, { productId: null, customName: name, quantity: l.quantity, boxPrice: priceVal });
+        const invList: NormalizedAgentComponentInput[] = [...byItem]
+          .map(([itemId, quantity]) => ({ itemId, quantity }))
+          .sort((a, b) => (a.itemId < b.itemId ? -1 : a.itemId > b.itemId ? 1 : 0));
+        const customList: NormalizedAgentComponentInput[] = [...byCustom.entries()]
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([, val]) => ({ itemId: null, customName: val.customName, quantity: val.quantity, customPrice: val.customPrice }));
+        components = [...invList, ...customList];
+      }
+      const priceKey = l.boxPrice == null ? "auto" : String(Math.round(l.boxPrice * 100));
+      const compSig = components
+        ? components
+            .map((c) =>
+              c.itemId !== null
+                ? `i:${c.itemId}:${c.quantity}`
+                : `c:${c.customName.toLowerCase()}:${c.customPrice === null ? "null" : Math.round(c.customPrice * 100)}:${c.quantity}`
+            )
+            .join(",")
+        : "default";
+      const key = `${l.productId}|${priceKey}|${compSig}`;
+      const cur = merged.get(key);
+      if (cur) cur.quantity = Math.min(cur.quantity + l.quantity, 1000);
+      else {
+        merged.set(key, {
+          productId: l.productId,
+          quantity: l.quantity,
+          ...(l.boxPrice != null ? { boxPrice: l.boxPrice } : {}),
+          ...(components ? { components } : {}),
+        });
       }
     }
     return [...merged.values()];

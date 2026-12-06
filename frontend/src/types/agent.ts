@@ -6,15 +6,22 @@ export type AgentOrderStatus = "DRAFT" | "EXPORTED" | "CANCELLED";
 /** فلاتر التصنيف (تطابق BUCKETS في الباكند) */
 export type AgentBucket = "all" | "draft" | "postponed" | "exported" | "executed" | "shipped" | "delivered" | "returned" | "cancelled";
 
-/** محتوى بوكس: صنف وكمية الوحدة الواحدة (بلا أي سعر) */
+/** محتوى بوكس: صنف مخزون أو محتوى إضافي خارج المخزون (`itemId = null`) */
 export interface AgentComponent {
+  id?: string;
+  itemId: string | null;
+  itemName: string;
+  unit: string;
+  quantity: number;
+  isCustom?: boolean;
+  customPrice?: number | null;
+}
+
+export interface AgentProductComponent {
   itemId: string;
   itemName: string;
   unit: string;
   quantity: number;
-}
-
-export interface AgentProductComponent extends AgentComponent {
   addPrice: number;
   removePrice: number;
   availableQty?: number;
@@ -44,7 +51,6 @@ export interface AgentOrderLine {
   productId: string | null;
   productName: string;
   quantity: number;
-  isCustom?: boolean;
   boxPrice?: number | null;
   lineTotal?: number | null;
   /** محتويات الوحدة الواحدة من البوكس في هذا الأوردر */
@@ -88,9 +94,16 @@ export interface AgentOrder {
   lines: AgentOrderLine[];
 }
 
-export type AgentOrderLineInput =
-  | { productId: string; quantity: number; boxPrice?: number; components: { itemId: string; quantity: number }[] }
-  | { productId?: null; customName: string; quantity: number; boxPrice?: number | null };
+export type AgentOrderComponentInput =
+  | { itemId: string; quantity: number }
+  | { itemId: null; customName: string; quantity: number; customPrice?: number | null };
+
+export interface AgentOrderLineInput {
+  productId: string;
+  quantity: number;
+  boxPrice?: number;
+  components: AgentOrderComponentInput[];
+}
 
 export interface AgentOrderInput {
   date: string;

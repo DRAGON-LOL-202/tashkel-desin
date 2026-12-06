@@ -610,11 +610,13 @@ model SalesOrderLine {
   @@index([productId])
 }
 
-// محتويات البند منسوخة من المنتج الثابت (كمية الوحدة الواحدة). السعران يُثبَّتان لحظة التنفيذ.
+// محتويات البند منسوخة من المنتج الثابت (كمية الوحدة الواحدة) أو محتوى إضافي خارج المخزون (`itemId = null`). السعران يُثبَّتان لحظة التنفيذ.
 model SalesOrderComponent {
   id                String   @id @default(cuid())
   lineId            String
-  itemId            String
+  itemId            String?
+  customName        String?
+  customPrice       Decimal? @db.Decimal(12, 2)
   quantity          Decimal  @db.Decimal(14, 3)
   unitCostSnapshot  Decimal? @db.Decimal(14, 2)
   unitSellSnapshot  Decimal? @db.Decimal(14, 2)
@@ -622,7 +624,7 @@ model SalesOrderComponent {
   damaged           Boolean  @default(false)
 
   line SalesOrderLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
-  item InventoryItem  @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  item InventoryItem? @relation(fields: [itemId], references: [id], onDelete: Restrict)
 
   @@index([lineId])
   @@index([itemId])
@@ -723,13 +725,15 @@ model AgentOrderLine {
 }
 
 model AgentOrderLineComponent {
-  id       String  @id @default(cuid())
-  lineId   String
-  itemId   String
-  quantity Decimal @db.Decimal(14, 3)
+  id          String   @id @default(cuid())
+  lineId      String
+  itemId      String?
+  customName  String?
+  customPrice Decimal? @db.Decimal(12, 2)
+  quantity    Decimal  @db.Decimal(14, 3)
 
   line AgentOrderLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
-  item InventoryItem  @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  item InventoryItem? @relation(fields: [itemId], references: [id], onDelete: Restrict)
 
   @@unique([lineId, itemId])
   @@index([itemId])

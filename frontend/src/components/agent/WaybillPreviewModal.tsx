@@ -399,8 +399,13 @@ export function WaybillPreviewModal({
                       {line.components.length > 0 && (
                         <ul className="mt-1.5 flex flex-wrap gap-1.5">
                           {line.components.map((comp) => (
-                            <li key={comp.itemId} className="rounded-full border border-border/70 bg-surface px-2.5 py-0.5 text-[11px] text-muted">
+                            <li key={comp.id ?? comp.itemId ?? comp.itemName} className="rounded-full border border-border/70 bg-surface px-2.5 py-0.5 text-[11px] text-muted">
                               {comp.itemName}: <strong className="text-text">{fmtQty(comp.quantity)}</strong> {comp.unit}
+                              {comp.isCustom && (
+                                <span className="ms-1 rounded bg-primary/15 px-1.5 py-0.2 text-[10px] font-semibold text-primary-deep">
+                                  خارج المخزون
+                                </span>
+                              )}
                             </li>
                           ))}
                         </ul>

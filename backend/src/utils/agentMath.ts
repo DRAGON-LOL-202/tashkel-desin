@@ -16,8 +16,9 @@ export const fromCents = (c: number) => Math.round(c) / 100;
 export const centsToDecimalString = (c: number) => (Math.round(c) / 100).toFixed(2);
 
 export interface ComponentQtyLike {
-  itemId: string;
+  itemId: string | null;
   quantity: number | string | { toString(): string };
+  customPrice?: number | string | { toString(): string } | null;
 }
 
 export interface ItemAdjustPriceCents {
@@ -27,7 +28,8 @@ export interface ItemAdjustPriceCents {
 
 /**
  * حساب سعر البوكس تلقائياً بالقروش انطلاقاً من «السعر الثابت اليدوي» مع تطبيق
- * «سعر الإضافة» عند زيادة/إضافة صنف و«سعر الحذف» عند إنقاص/حذف صنف (مستقل عن أسعار المخزون).
+ * «سعر الإضافة» عند زيادة/إضافة صنف و«سعر الحذف» عند إنقاص/حذف صنف (مستقل عن أسعار المخزون)،
+ * مع جمع أسعار أي محتوى إضافي خارج المخزون (`itemId === null`).
  */
 export function calcAdjustedBoxPriceCents(
   fixedPriceCents: number,
@@ -37,14 +39,23 @@ export function calcAdjustedBoxPriceCents(
 ): { baseCents: number; deltaCents: number; unitCents: number } {
   const defMilli = new Map<string, number>();
   for (const c of defaultComponents) {
+    if (!c.itemId) continue;
     defMilli.set(c.itemId, (defMilli.get(c.itemId) ?? 0) + Math.round(Number(c.quantity.toString()) * 1000));
   }
   const selMilli = new Map<string, number>();
+  let customDeltaCents = 0;
   for (const c of selectedComponents) {
-    selMilli.set(c.itemId, (selMilli.get(c.itemId) ?? 0) + Math.round(Number(c.quantity.toString()) * 1000));
+    const qtyMilli = Math.round(Number(c.quantity.toString()) * 1000);
+    if (!c.itemId) {
+      if (c.customPrice !== null && c.customPrice !== undefined) {
+        customDeltaCents += Math.round((qtyMilli * toCents(c.customPrice)) / 1000);
+      }
+      continue;
+    }
+    selMilli.set(c.itemId, (selMilli.get(c.itemId) ?? 0) + qtyMilli);
   }
   const allIds = new Set([...defMilli.keys(), ...selMilli.keys()]);
-  let deltaCents = 0;
+  let deltaCents = customDeltaCents;
   for (const itemId of allIds) {
     const diffMilli = (selMilli.get(itemId) ?? 0) - (defMilli.get(itemId) ?? 0);
     if (diffMilli === 0) continue;

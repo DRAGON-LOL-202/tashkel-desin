@@ -251,6 +251,9 @@ export default function SalesReturnsPage() {
                             className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs text-text"
                           >
                             <span>{c.itemName}</span>
+                            {(c.isCustom || !c.itemId) && (
+                              <span className="rounded bg-primary/15 px-1 text-[10px] font-semibold text-primary-deep">خارج المخزون</span>
+                            )}
                             <span dir="ltr" className="font-bold text-primary-deep">
                               × {fmtQty(c.quantity * line.quantity)} {c.unit}
                             </span>
