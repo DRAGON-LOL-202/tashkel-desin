@@ -16,6 +16,7 @@ import { CancelFlagModal, CancelModal, EditFlagModal, ExportModal, PostponeModal
 import { PrefixManager } from "../components/agent/PrefixManager";
 import { SalesPagesManager } from "../components/agent/SalesPagesManager";
 import { isSupervisorSelectable, SupervisorOrdersTable } from "../components/agent/SupervisorOrdersTable";
+import { clearOrderDraft, hasMeaningfulDraftData, loadOrderDraft, orderDraftKey, type StoredOrderDraft } from "../lib/agentOrderDraft";
 import { useResource } from "../hooks/useResource";
 import { useSafeAction } from "../hooks/useSafeAction";
 import type { SyncChannel } from "../lib/liveSync";
@@ -78,6 +79,8 @@ const PAGE_SIZE = 20;
 
 export default function AgentSupervisorOrdersPage({ mode = "post_production" }: { mode?: SupervisorPageMode }) {
   const { user } = useAuth();
+  const draftKey = user ? orderDraftKey(user.id, "supervisor") : undefined;
+  const [savedDraft, setSavedDraft] = useState<StoredOrderDraft | null>(() => loadOrderDraft(draftKey));
   const [showSettings, setShowSettings] = useState(() => mode === "post_production" && user?.accessRole === "sales_agent_supervisor");
   const [postTab, setPostTab] = useState<(typeof POST_PROD_TABS)[number]>("READY");
   const [agentId, setAgentId] = useState("");
@@ -293,6 +296,42 @@ export default function AgentSupervisorOrdersPage({ mode = "post_production" }: 
           <span className="rounded-full bg-border/70 px-1.5 py-0.5 text-[10px] tabular-nums leading-none text-text">{counts.DRAFT}</span>
         </NavLink>
       </nav>
+
+      {!editing && savedDraft && hasMeaningfulDraftData(savedDraft) && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-control border border-primary-deep/40 bg-primary/10 px-3.5 py-2.5 text-sm">
+          <div className="min-w-0">
+            <p className="font-semibold text-primary-deep">
+              لديك تعديل محفوظ تلقائياً
+              {savedDraft.targetWaybill ? ` للأوردر ${savedDraft.targetWaybill}` : ""}
+              {savedDraft.customerName ? ` — ${savedDraft.customerName}` : ""}
+            </p>
+            <p className="text-xs text-muted">تم حفظ بياناتك تلقائياً قبل الخروج.</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              icon={<RotateCcw size={13} />}
+              onClick={() => {
+                const match = orders.data.orders.find((o) => o.id === savedDraft.targetId);
+                if (match) setEditing(match);
+                else show(`افتح الأوردر ${savedDraft.targetWaybill ?? ""} واضغط «تعديل» لاستكمال التعديلات المحفوظة`, "info");
+              }}
+            >
+              استكمال التعديل
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                clearOrderDraft(draftKey);
+                setSavedDraft(null);
+              }}
+            >
+              مسح
+            </Button>
+          </div>
+        </div>
+      )}
 
       {showSettings && (
         <>
@@ -569,11 +608,15 @@ export default function AgentSupervisorOrdersPage({ mode = "post_production" }: 
 
       {editing && (
         <AgentOrderModal
+          key={editing.id}
           open
           editing={editing}
           products={products.data}
           items={items.data}
           pages={filters.data.pages.filter((p) => p.isActive || p.id === editing.salesPageId)}
+          draftKey={draftKey}
+          initialDraft={savedDraft}
+          onDraftChange={setSavedDraft}
           onClose={() => setEditing(null)}
           onSubmit={doEdit}
         />

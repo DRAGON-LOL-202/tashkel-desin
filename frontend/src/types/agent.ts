@@ -44,6 +44,7 @@ export interface AgentOrderLine {
   productId: string | null;
   productName: string;
   quantity: number;
+  isCustom?: boolean;
   boxPrice?: number | null;
   lineTotal?: number | null;
   /** محتويات الوحدة الواحدة من البوكس في هذا الأوردر */
@@ -87,6 +88,10 @@ export interface AgentOrder {
   lines: AgentOrderLine[];
 }
 
+export type AgentOrderLineInput =
+  | { productId: string; quantity: number; boxPrice?: number; components: { itemId: string; quantity: number }[] }
+  | { productId?: null; customName: string; quantity: number; boxPrice?: number | null };
+
 export interface AgentOrderInput {
   date: string;
   customerName: string;
@@ -96,7 +101,7 @@ export interface AgentOrderInput {
   salesPageId?: string | null;
   shippingPrice?: number | null;
   deposit?: number | null;
-  lines: { productId: string; quantity: number; boxPrice?: number; components: { itemId: string; quantity: number }[] }[];
+  lines: AgentOrderLineInput[];
 }
 
 export interface AgentProfile {

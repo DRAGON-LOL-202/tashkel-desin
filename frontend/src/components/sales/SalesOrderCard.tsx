@@ -388,7 +388,9 @@ export function SalesOrderCard({ order, index, showDate, products, closers, onPa
                     </button>
                   )}
                 </div>
-                {editable ? (
+                {line.isCustom || (line.productId === null && line.components.length === 0) ? (
+                  <p className="mt-1.5 text-[11px] text-muted">منتج إضافي (خارج المخزون)</p>
+                ) : editable ? (
                   <OrderComponentsEditor
                     line={line}
                     items={items}

@@ -35,10 +35,11 @@ export interface SalesProduct {
 
 export interface SalesOrderLine {
   id: string;
-  /** null إن حُذف المنتج الثابت لاحقاً (المحتويات والاسم محفوظان في البند) */
+  /** null إن حُذف المنتج الثابت لاحقاً أو كان منتجاً إضافياً خارج المخزون */
   productId: string | null;
   productName: string;
   quantity: number;
+  isCustom?: boolean;
   components: SalesComponent[];
   costPerUnit?: number;
   sellPerUnit?: number;

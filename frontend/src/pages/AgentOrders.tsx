@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
-import { Ban, CalendarClock, ChevronDown, ChevronUp, Eye, Pencil, Plus, Search, Send, Trash2 } from "lucide-react";
+import { Ban, CalendarClock, ChevronDown, ChevronUp, Eye, Pencil, Plus, RotateCcw, Search, Send, Trash2 } from "lucide-react";
 import { AppLayout } from "../components/layout/AppLayout";
 import { Header } from "../components/header/Header";
+import { useAuth } from "../components/auth/AuthProvider";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
@@ -14,6 +15,7 @@ import { useToast } from "../components/ui/ToastProvider";
 import { AgentOrderModal } from "../components/agent/AgentOrderModal";
 import { CancelModal, ExportModal, PostponeModal } from "../components/agent/ExportCancelModals";
 import { WaybillPreviewModal } from "../components/agent/WaybillPreviewModal";
+import { clearOrderDraft, hasMeaningfulDraftData, loadOrderDraft, orderDraftKey, type StoredOrderDraft } from "../lib/agentOrderDraft";
 import { waybillFromAgentOrder } from "../lib/waybillPdf";
 import { BUCKET_LABEL, BUCKET_ORDER, agentOrderBadge } from "../components/agent/meta";
 import { fmtMoney } from "../components/inventory/format";
@@ -44,12 +46,18 @@ const PROFILE_SYNC_CHANNELS: SyncChannel[] = ["accounting", "users"];
 
 // أوردراتي: مساحة الفتاة. ترى أوردراتها فقط وتدخل بيانات الفاتورة وتعاين البوليصة (بدون بطاقات العمولات، وبدون طباعة/PDF).
 export default function AgentOrdersPage() {
+  const { user } = useAuth();
+  const draftKey = user ? orderDraftKey(user.id, "agent") : undefined;
   const currentMonth = todayISO().slice(0, 7);
   const [bucket, setBucket] = useState<AgentBucket>("all");
   const [month, setMonth] = useState<string>(currentMonth);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [editing, setEditing] = useState<AgentOrder | "new" | null>(null);
+  const [savedDraft, setSavedDraft] = useState<StoredOrderDraft | null>(() => loadOrderDraft(draftKey));
+  const [editing, setEditing] = useState<AgentOrder | "new" | null>(() => {
+    const d = loadOrderDraft(draftKey);
+    return d && d.targetId === "new" && hasMeaningfulDraftData(d) ? "new" : null;
+  });
   const [previewing, setPreviewing] = useState<AgentOrder | null>(null);
   const [expandedBoxes, setExpandedBoxes] = useState<Set<string>>(new Set());
   const [cancelling, setCancelling] = useState<AgentOrder | null>(null);
@@ -168,6 +176,46 @@ export default function AgentOrdersPage() {
         <p className="mb-4 rounded-control border border-operational/40 bg-operational/10 px-4 py-3 text-sm text-text" role="alert">
           لم تحدد الإدارة Prefix لحسابك بعد، لذلك لا يمكن إضافة أوردرات. تواصل مع الإدارة.
         </p>
+      )}
+
+      {!editing && savedDraft && hasMeaningfulDraftData(savedDraft) && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-control border border-primary-deep/40 bg-primary/10 px-3.5 py-2.5 text-sm">
+          <div className="min-w-0">
+            <p className="font-semibold text-primary-deep">
+              لديك مسودة فاتورة غير محفوظة نهائياً
+              {savedDraft.targetId !== "new" && savedDraft.targetWaybill ? ` (تعديل الأوردر ${savedDraft.targetWaybill})` : ""}
+              {savedDraft.customerName ? ` — ${savedDraft.customerName}` : ""}
+            </p>
+            <p className="text-xs text-muted">تم حفظ بياناتك تلقائياً قبل الخروج.</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              icon={<RotateCcw size={13} />}
+              onClick={() => {
+                if (savedDraft.targetId === "new") {
+                  setEditing("new");
+                  return;
+                }
+                const match = orderRows.find((o) => o.id === savedDraft.targetId && o.status === "DRAFT");
+                if (match) setEditing(match);
+                else show(`ابحث عن الأوردر ${savedDraft.targetWaybill ?? ""} واضغط «تعديل» لاستكمال مسودته`, "info");
+              }}
+            >
+              استكمال الفاتورة
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                clearOrderDraft(draftKey);
+                setSavedDraft(null);
+              }}
+            >
+              مسح
+            </Button>
+          </div>
+        </div>
       )}
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -335,8 +383,10 @@ export default function AgentOrdersPage() {
                   <p className="text-muted">
                     {o.lines
                       .map((l) => {
+                        const isExtra = l.isCustom || (l.productId === null && l.components.length === 0);
                         const base = l.quantity > 1 ? `${l.productName} × ${l.quantity}` : l.productName;
-                        return l.boxPrice != null ? `${base} (${fmtMoney(l.boxPrice)})` : base;
+                        const pricePart = l.boxPrice != null ? ` (${fmtMoney(l.boxPrice)})` : isExtra ? " (خارج المخزون • بدون سعر)" : "";
+                        return `${base}${pricePart}${l.boxPrice != null && isExtra ? " • خارج المخزون" : ""}`;
                       })
                       .join("، ")}
                   </p>
@@ -470,6 +520,9 @@ export default function AgentOrdersPage() {
           pages={pages.data}
           editing={editing === "new" ? undefined : editing}
           nextWaybill={profile.data ? profile.data.prefix * 1000 + profile.data.nextSeq : null}
+          draftKey={draftKey}
+          initialDraft={savedDraft}
+          onDraftChange={setSavedDraft}
           onClose={() => setEditing(null)}
           onSubmit={save}
         />

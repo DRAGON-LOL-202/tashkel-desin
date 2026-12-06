@@ -111,9 +111,12 @@ export function serializeSalesOrder(o: SalesOrderRow, opts?: { hideMoney?: boole
 
   const lines = o.lines.map((l) => {
     const rawComponents = l.components.map(serializeComponent);
+    const isCustomExtra = l.productId === null && rawComponents.length === 0;
     const unit = sumUnits(rawComponents);
+    const customUnitSellCents = isCustomExtra && l.boxPrice != null ? toCents(num2(l.boxPrice)) : null;
+    const effectiveUnitSellCents = customUnitSellCents ?? unit.sellCents;
     costCents += unit.costCents * l.quantity;
-    sellCents += unit.sellCents * l.quantity;
+    sellCents += effectiveUnitSellCents * l.quantity;
     for (const c of rawComponents) {
       if (c.damaged) damagedCents += toCents(calcTotalValue(c.quantity, c.unitCost)) * l.quantity;
       const cur = needsMilli.get(c.itemId) ?? { name: c.itemName, unit: c.unit, available: c.available, active: c.itemActive, milli: 0 };
@@ -126,6 +129,7 @@ export function serializeSalesOrder(o: SalesOrderRow, opts?: { hideMoney?: boole
         productId: l.productId,
         productName: l.productName,
         quantity: l.quantity,
+        isCustom: isCustomExtra,
         components: rawComponents.map(stripComponentMoney),
       };
     }
@@ -134,11 +138,12 @@ export function serializeSalesOrder(o: SalesOrderRow, opts?: { hideMoney?: boole
       productId: l.productId,
       productName: l.productName,
       quantity: l.quantity,
+      isCustom: isCustomExtra,
       components: rawComponents,
       costPerUnit: fromCents(unit.costCents),
-      sellPerUnit: fromCents(unit.sellCents),
+      sellPerUnit: fromCents(effectiveUnitSellCents),
       totalCost: fromCents(unit.costCents * l.quantity),
-      totalSell: fromCents(unit.sellCents * l.quantity),
+      totalSell: fromCents(effectiveUnitSellCents * l.quantity),
     };
   });
 

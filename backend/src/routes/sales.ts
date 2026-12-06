@@ -995,8 +995,14 @@ salesRouter.post(
       accessoriesOnly: req.user!.role === "SALES_SUPERVISOR" || req.user!.role === "SALES_EDITOR",
     });
     const order = await withEditableOrder(req.params.id, req.user!, "إضافة مكوّن للأوردر", async (tx, orderId) => {
-      const line = await tx.salesOrderLine.findFirst({ where: { id: lineId, orderId }, select: { id: true } });
+      const line = await tx.salesOrderLine.findFirst({
+        where: { id: lineId, orderId },
+        select: { id: true, productId: true, _count: { select: { components: true } } },
+      });
       if (!line) throw notFound("البند غير موجود");
+      if (line.productId === null && line._count.components === 0) {
+        throw badRequest("هذا منتج إضافي خارج المخزون ولا يرتبط بمكوّنات مخزون");
+      }
       const same = await tx.salesOrderComponent.findFirst({ where: { lineId: line.id, itemId: body.itemId } });
       if (same) {
         const merged = round3(num3(same.quantity) + body.quantity);

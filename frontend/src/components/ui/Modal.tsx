@@ -8,6 +8,8 @@ interface ModalProps {
   description?: string;
   children: ReactNode;
   size?: "sm" | "md" | "lg" | "xl";
+  /** إغلاق عند الضغط على الخلفية الداكنة (الافتراضي: نعم) */
+  closeOnBackdrop?: boolean;
 }
 
 const sizeMap = {
@@ -17,7 +19,7 @@ const sizeMap = {
   xl: "max-w-4xl",
 };
 
-export function Modal({ open, onClose, title, description, children, size = "md" }: ModalProps) {
+export function Modal({ open, onClose, title, description, children, size = "md", closeOnBackdrop = true }: ModalProps) {
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -40,7 +42,7 @@ export function Modal({ open, onClose, title, description, children, size = "md"
       aria-modal="true"
       aria-labelledby="modal-title"
     >
-      <div className="absolute inset-0 bg-[#0d1512]/55 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="absolute inset-0 bg-[#0d1512]/55 backdrop-blur-[2px]" onClick={closeOnBackdrop ? onClose : undefined} />
       <div
         className={`relative w-full ${sizeMap[size]} bg-surface rounded-card shadow-pop border border-border p-6 animate-scale-in max-h-[90vh] overflow-y-auto`}
       >

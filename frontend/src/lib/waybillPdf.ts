@@ -59,6 +59,9 @@ export function waybillFromAgentOrder(o: AgentOrder): WaybillData {
               lineTotal: l.lineTotal ?? Math.round(l.quantity * l.boxPrice * 100) / 100,
             };
           }
+          if (l.productId === null && l.components.length === 0) {
+            return { quantity: l.quantity, productName: l.productName, unitPrice: null, lineTotal: null };
+          }
           if (o.lines.length === 1) {
             const qty = Math.max(1, l.quantity);
             return {
@@ -105,6 +108,9 @@ export function waybillFromFollowOrder(o: FollowOrder): WaybillData {
               unitPrice: l.boxPrice,
               lineTotal: l.lineTotal ?? Math.round(l.quantity * l.boxPrice * 100) / 100,
             };
+          }
+          if (l.components.length === 0) {
+            return { quantity: l.quantity, productName: l.productName, unitPrice: null, lineTotal: null };
           }
           if (o.lines.length === 1 && o.sellPrice !== null) {
             const qty = Math.max(1, l.quantity);

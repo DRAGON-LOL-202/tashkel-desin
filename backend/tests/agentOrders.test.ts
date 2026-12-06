@@ -1728,4 +1728,110 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     const supCheck = await api(agSup).get(`/api/agent-supervisor/orders?from=${D_POST}&to=${D_POST}`);
     expect(JSON.stringify(supCheck.body)).not.toMatch(/unitCost|unitPrice|costTotal|profit|available/);
   });
+
+  it("المنتج الإضافي خارج المخزون: إضافة بلا سعر وتعديله من الفتاة والمشرفة دون مساس بالمخزون حتى التنفيذ والحسابات", async () => {
+    const pagesRes = await api(ag1).get("/api/agent/pages");
+    const activePageId = pagesRes.body.pages[0].id as string;
+    const D_EXTRA = "2027-05-10";
+
+    // رفض ربط مكوّن مخزون بمنتج إضافي خارج المخزون (400)
+    const badExtra = await api(ag1).post("/api/agent/orders").send({
+      date: D_EXTRA,
+      customerName: "عميل خطأ",
+      salesPageId: activePageId,
+      lines: [{ productId: null, customName: "خارجي", quantity: 1, components: [{ itemId: watch.id, quantity: 1 }] }],
+    });
+    expect(badExtra.status).toBe(400);
+
+    // 1. إنشاء أوردر بمنتج إضافي فقط بدون سعر (boxPrice غير مطلوب عند البداية)
+    const stockBefore = await stock();
+    const cRes = await api(ag1).post("/api/agent/orders").send({
+      date: D_EXTRA,
+      customerName: "سارة الإضافي",
+      customerPhone: "01012345678",
+      salesPageId: activePageId,
+      lines: [{ productId: null, customName: "إكسسوار خاص خارجي", quantity: 2 }],
+    });
+    expect(cRes.status).toBe(201);
+    expect(cRes.body.order.sellPrice).toBe(0);
+    expect(cRes.body.order.lines[0]).toMatchObject({
+      productId: null,
+      productName: "إكسسوار خاص خارجي",
+      quantity: 2,
+      isCustom: true,
+      components: [],
+    });
+    const extraOrderId = cRes.body.order.id as string;
+
+    // 2. الفتاة تعدّل السعر والمشرفة تعدّل الاسم والكمية قبل التصدير
+    const agUpd = await api(ag1).patch(`/api/agent/orders/${extraOrderId}`).send({
+      lines: [
+        { productId: box.id, quantity: 1, components: [{ itemId: watch.id, quantity: 1 }] },
+        { productId: null, customName: "تغليف هدية خاص", quantity: 2, boxPrice: 55 },
+      ],
+    });
+    expect(agUpd.status).toBe(200);
+    expect(agUpd.body.order.lines).toHaveLength(2);
+    expect(agUpd.body.order.lines[1]).toMatchObject({
+      productId: null,
+      productName: "تغليف هدية خاص",
+      quantity: 2,
+      boxPrice: 55,
+      lineTotal: 110,
+      isCustom: true,
+    });
+
+    // أوردر بمنتج إضافي فقط ← تصدير وتنفيذ ومرتجع بدون أي أثر على المخزون
+    const onlyCustomRes = await api(ag1).post("/api/agent/orders").send({
+      date: D_EXTRA,
+      customerName: "منتج خارجي فقط",
+      salesPageId: activePageId,
+      lines: [{ productId: null, customName: "خدمة تغليف", quantity: 1, boxPrice: 120 }],
+    });
+    expect(onlyCustomRes.status).toBe(201);
+    const onlyCustomId = onlyCustomRes.body.order.id as string;
+
+    // تصدير الأوردرين
+    expect((await api(ag1).post("/api/agent/orders/export").send({ ids: [extraOrderId, onlyCustomId], confirm: true })).status).toBe(200);
+    const soExtra = await salesOrderOf(extraOrderId);
+    const soOnly = await salesOrderOf(onlyCustomId);
+    expect((await setSalesDate(soExtra, D_EXTRA)).status).toBe(200);
+    expect((await setSalesDate(soOnly, D_EXTRA)).status).toBe(200);
+
+    // المشرفة تعدّل المنتج الإضافي لأوردر مصدَّر قبل التنفيذ (تغيير السعر والاسم) ← يتزامن مع المبيعات
+    const supUpd = await api(agSup).patch(`/api/agent-supervisor/orders/${onlyCustomId}`).send({
+      lines: [{ productId: null, customName: "خدمة تغليف VIP", quantity: 2, boxPrice: 80 }],
+    });
+    expect(supUpd.status).toBe(200);
+    expect(supUpd.body.order.sellPrice).toBe(160);
+    const soOnlyCheck = await prisma().salesOrder.findUniqueOrThrow({ where: { id: soOnly }, include: { lines: { include: { components: true } } } });
+    expect(soOnlyCheck.lines[0]).toMatchObject({ productId: null, productName: "خدمة تغليف VIP", quantity: 2 });
+    expect(soOnlyCheck.lines[0].components).toHaveLength(0);
+
+    // منع إضافة مكوّن مخزون لبند منتج إضافي في شاشة الإنتاج (400)
+    const addCompBad = await api(sup).post(`/api/sales/orders/${soOnly}/lines/${soOnlyCheck.lines[0].id}/components`).send({ itemId: watch.id, quantity: 1 });
+    expect(addCompBad.status).toBe(400);
+
+    // تنفيذ الأوردرين: المخزون ينقص فقط بمكونات البوكس الثابت في extraOrder (لا أي حركة للمنتج الإضافي)
+    expect((await execute(soExtra)).status).toBe(200);
+    const stockAfterExtra = await stock();
+    expect(stockAfterExtra).toBe(stockBefore - 1); // watch -1 فقط؛ ولا أي حركة للمنتج الإضافي
+
+    expect((await execute(soOnly)).status).toBe(200);
+    expect(await stock()).toBe(stockAfterExtra);
+    expect(await prisma().inventoryMovement.count({ where: { referenceId: `sales:${soOnly}` } })).toBe(0);
+
+    // إرسال للمحاسب وتسليم الأوردر المختلط ومرتجع الأوردر الخارجي فقط
+    expect((await sendToAcct([extraOrderId, onlyCustomId])).status).toBe(200);
+    expect((await acctStatus(soExtra, "DELIVERED")).status).toBe(200);
+    const acctFollow = await api(acct).get(`/api/accounting/orders?from=${D_EXTRA}&to=${D_EXTRA}`);
+    const extraFollow = (acctFollow.body.orders as { id: string; lines: { productName: string; lineTotal: number | null; components: unknown[] }[]; sellPrice: number }[]).find(
+      (x) => x.id === soExtra
+    )!;
+    expect(extraFollow.lines.some((l) => l.productName === "تغليف هدية خاص" && l.lineTotal === 110 && l.components.length === 0)).toBe(true);
+
+    expect((await api(admin).patch(`/api/sales/orders/${soOnly}`).send({ status: "RETURNED" })).status).toBe(200);
+    expect(await stock()).toBe(stockAfterExtra);
+    expect(await prisma().inventoryMovement.count({ where: { referenceId: `sales:${soOnly}` } })).toBe(0);
+  });
 });

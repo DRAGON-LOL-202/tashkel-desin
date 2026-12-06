@@ -76,7 +76,10 @@ export function SalesOrderWaybillSheet({ order }: { order: SalesOrder }) {
               <td className={`${valCell} align-top tabular-nums`}>{line.quantity}</td>
               <td colSpan={3} className="border border-black px-2.5 py-2 text-right text-[13px] font-bold text-black">
                 <p className="text-center text-[13px] font-extrabold text-black">{line.productName}</p>
-                {line.components.length > 0 && (
+                {line.isCustom || (line.productId === null && line.components.length === 0) ? (
+                  <p className="mt-1 text-center text-[11px] font-semibold text-neutral-600">منتج إضافي (خارج المخزون)</p>
+                ) : (
+                  line.components.length > 0 && (
                   <div className="mt-1.5 rounded border border-neutral-300 bg-neutral-50 px-2 py-1.5 text-right">
                     <p className="text-[11px] font-bold text-[#b91c1c]">المحتويات المحددة:</p>
                     <ul className="mt-1 flex flex-col gap-0.5 text-[11px] font-semibold leading-snug text-neutral-800">
@@ -90,6 +93,7 @@ export function SalesOrderWaybillSheet({ order }: { order: SalesOrder }) {
                       ))}
                     </ul>
                   </div>
+                  )
                 )}
               </td>
             </tr>

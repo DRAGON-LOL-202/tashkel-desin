@@ -1,0 +1,118 @@
+/**
+ * حفظ تلقائي محلي لمسودة نموذج الأوردر (AgentOrderModal) لحماية البيانات عند الخروج إلى تطبيقات أخرى
+ * على الهاتف (مثل نسخ العنوان من واتساب) أو إعادة تحميل التطبيق المثبّت (PWA).
+ */
+export interface StoredCompDraft {
+  itemId: string;
+  itemName: string;
+  unit: string;
+  quantity: string;
+}
+
+export interface StoredLineDraft {
+  kind: "product" | "custom";
+  productId: string;
+  customName: string;
+  customPrice: string;
+  quantity: string;
+  legacyBoxPrice: number | null;
+  components: StoredCompDraft[];
+  open: boolean;
+}
+
+export interface StoredOrderDraft {
+  targetId: string; // "new" أو معرّف الأوردر قيد التعديل
+  targetWaybill?: string;
+  date: string;
+  salesPageId: string;
+  customerName: string;
+  customerPhone: string;
+  customerAddress: string;
+  shippingPrice: string;
+  deposit: string;
+  notes: string;
+  lines: StoredLineDraft[];
+  updatedAt: number;
+}
+
+const MAX_DRAFT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+export const orderDraftKey = (userId: string, scope: "agent" | "supervisor") =>
+  `tashkeel_order_form_draft_${scope}_${userId}`;
+
+export function hasMeaningfulDraftData(d: StoredOrderDraft | null | undefined): boolean {
+  if (!d) return false;
+  if (
+    d.customerName.trim() !== "" ||
+    d.customerPhone.trim() !== "" ||
+    d.customerAddress.trim() !== "" ||
+    d.shippingPrice.trim() !== "" ||
+    d.deposit.trim() !== "" ||
+    d.notes.trim() !== "" ||
+    d.salesPageId.trim() !== ""
+  ) {
+    return true;
+  }
+  return d.lines.some(
+    (l) =>
+      (l.kind === "custom" && (l.customName.trim() !== "" || l.customPrice.trim() !== "")) ||
+      (l.kind === "product" && l.productId !== "")
+  );
+}
+
+export function loadOrderDraft(key: string | undefined): StoredOrderDraft | null {
+  if (!key || typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredOrderDraft>;
+    if (!parsed || typeof parsed.targetId !== "string" || !Array.isArray(parsed.lines)) return null;
+    if (typeof parsed.updatedAt === "number" && Date.now() - parsed.updatedAt > MAX_DRAFT_AGE_MS) {
+      window.localStorage.removeItem(key);
+      return null;
+    }
+    return {
+      targetId: parsed.targetId,
+      targetWaybill: typeof parsed.targetWaybill === "string" ? parsed.targetWaybill : undefined,
+      date: typeof parsed.date === "string" ? parsed.date : "",
+      salesPageId: typeof parsed.salesPageId === "string" ? parsed.salesPageId : "",
+      customerName: typeof parsed.customerName === "string" ? parsed.customerName : "",
+      customerPhone: typeof parsed.customerPhone === "string" ? parsed.customerPhone : "",
+      customerAddress: typeof parsed.customerAddress === "string" ? parsed.customerAddress : "",
+      shippingPrice: typeof parsed.shippingPrice === "string" ? parsed.shippingPrice : "",
+      deposit: typeof parsed.deposit === "string" ? parsed.deposit : "",
+      notes: typeof parsed.notes === "string" ? parsed.notes : "",
+      lines: parsed.lines.map((l) => ({
+        kind: l.kind === "custom" ? "custom" : "product",
+        productId: typeof l.productId === "string" ? l.productId : "",
+        customName: typeof l.customName === "string" ? l.customName : "",
+        customPrice: typeof l.customPrice === "string" ? l.customPrice : "",
+        quantity: typeof l.quantity === "string" ? l.quantity : "1",
+        legacyBoxPrice: typeof l.legacyBoxPrice === "number" ? l.legacyBoxPrice : null,
+        components: Array.isArray(l.components) ? l.components : [],
+        open: Boolean(l.open),
+      })),
+      updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveOrderDraft(key: string | undefined, draft: StoredOrderDraft): void {
+  if (!key || typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(draft));
+  } catch {
+    // تجاهل امتلاء التخزين أو الحجب الصامت في المتصفح
+  }
+}
+
+export function clearOrderDraft(key: string | undefined): void {
+  if (!key || typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
