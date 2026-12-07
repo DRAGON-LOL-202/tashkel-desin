@@ -4,6 +4,8 @@ import type { InventoryItem, InventoryMovement, InventoryMovementType } from "..
 
 export type InventoryReportType =
   | "all_items"
+  | "priced_items"
+  | "unpriced_items"
   | "valuation"
   | "shortages"
   | "in_movements"
@@ -11,6 +13,24 @@ export type InventoryReportType =
   | "item_movements"
   | "adjustments"
   | "all_movements";
+
+export const INVENTORY_PRICE_FIELDS: ReadonlyArray<{
+  key: "unitPrice" | "sellPrice" | "addPrice" | "removePrice";
+  label: string;
+}> = [
+  { key: "unitPrice", label: "سعر الوحدة" },
+  { key: "sellPrice", label: "سعر البيع" },
+  { key: "addPrice", label: "سعر الإضافة" },
+  { key: "removePrice", label: "سعر الحذف" },
+];
+
+export function getMissingPriceLabels(item: Pick<InventoryItem, "unitPrice" | "sellPrice" | "addPrice" | "removePrice">): string[] {
+  return INVENTORY_PRICE_FIELDS.filter(({ key }) => !(Number(item[key]) > 0)).map((f) => f.label);
+}
+
+export function isInventoryItemFullyPriced(item: Pick<InventoryItem, "unitPrice" | "sellPrice" | "addPrice" | "removePrice">): boolean {
+  return getMissingPriceLabels(item).length === 0;
+}
 
 export interface InventoryReportFilter {
   reportType: InventoryReportType;
@@ -34,9 +54,17 @@ function downloadBlob(bytes: Uint8Array<ArrayBuffer>, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-function buildItemsSheet(title: string, sheetTitle: string, items: InventoryItem[], filterSummary: string): XlsxSheet {
+function buildItemsSheet(
+  title: string,
+  sheetTitle: string,
+  items: InventoryItem[],
+  filterSummary: string,
+  opts?: { showPricingStatus?: boolean; showMissingPrices?: boolean }
+): XlsxSheet {
   let totalQtyMilli = 0;
   let totalValueCents = 0;
+  const showPricingStatus = Boolean(opts?.showPricingStatus);
+  const showMissingPrices = Boolean(opts?.showMissingPrices);
 
   const headers: XlsxRow = [
     { v: "م", s: "header" },
@@ -48,8 +76,12 @@ function buildItemsSheet(title: string, sheetTitle: string, items: InventoryItem
     { v: "الحد الأدنى", s: "header" },
     { v: "سعر الوحدة (ج.م)", s: "header" },
     { v: "سعر البيع (ج.م)", s: "header" },
+    { v: "سعر الإضافة (ج.م)", s: "header" },
+    { v: "سعر الحذف (ج.م)", s: "header" },
     { v: "إجمالي القيمة (ج.م)", s: "header" },
     { v: "حالة المخزون", s: "header" },
+    ...(showPricingStatus ? [{ v: "حالة التسعير", s: "header" as const }] : []),
+    ...(showMissingPrices ? [{ v: "الأسعار الناقصة", s: "header" as const }] : []),
     { v: "ملاحظات", s: "header" },
   ];
 
@@ -58,6 +90,7 @@ function buildItemsSheet(title: string, sheetTitle: string, items: InventoryItem
     totalQtyMilli += Math.round(i.quantity * 1000);
     totalValueCents += Math.round(val * 100);
     const statusLabel = !i.isActive ? "مؤرشف" : (STATUS_META[i.status]?.label ?? "متوفر");
+    const missingPrices = getMissingPriceLabels(i);
     return [
       { v: idx + 1, s: "center" },
       { v: i.name, s: "boldText" },
@@ -66,13 +99,22 @@ function buildItemsSheet(title: string, sheetTitle: string, items: InventoryItem
       { v: i.unit, s: "center" },
       { v: i.quantity, s: "number" },
       { v: i.minQuantity, s: "number" },
-      { v: i.unitPrice, s: "number" },
+      { v: i.unitPrice ?? 0, s: "number" },
       { v: i.sellPrice ?? 0, s: "number" },
+      { v: i.addPrice ?? 0, s: "number" },
+      { v: i.removePrice ?? 0, s: "number" },
       { v: val, s: "number" },
       { v: statusLabel, s: "center" },
+      ...(showPricingStatus ? [{ v: missingPrices.length === 0 ? "مسعّر بالكامل" : "غير مسعّر", s: "center" as const }] : []),
+      ...(showMissingPrices ? [{ v: missingPrices.length > 0 ? missingPrices.join("، ") : "—", s: "text" as const }] : []),
       { v: i.notes || "—", s: "text" },
     ];
   });
+
+  const colCount = headers.length;
+  const lastCol = String.fromCharCode(64 + colCount);
+  const padRest = Array.from({ length: colCount - 1 }, () => null);
+  const trailingTotalCols = Array.from({ length: colCount - 12 }, () => ({ v: "", s: "total" as const }));
 
   const totalRow: XlsxRow = [
     { v: "الإجمالي", s: "total" },
@@ -84,14 +126,15 @@ function buildItemsSheet(title: string, sheetTitle: string, items: InventoryItem
     { v: "", s: "total" },
     { v: "", s: "total" },
     { v: "", s: "total" },
+    { v: "", s: "total" },
+    { v: "", s: "total" },
     { v: Math.round(totalValueCents) / 100, s: "totalNumber" },
-    { v: "", s: "total" },
-    { v: "", s: "total" },
+    ...trailingTotalCols,
   ];
 
   const rows: XlsxRow[] = [
-    [{ v: title, s: "title" }, null, null, null, null, null, null, null, null, null, null, null],
-    [{ v: filterSummary, s: "center" }, null, null, null, null, null, null, null, null, null, null, null],
+    [{ v: title, s: "title" }, ...padRest],
+    [{ v: filterSummary, s: "center" }, ...padRest],
     headers,
     ...dataRows,
     totalRow,
@@ -101,9 +144,26 @@ function buildItemsSheet(title: string, sheetTitle: string, items: InventoryItem
     name: sheetTitle,
     rtl: true,
     freezeRows: 3,
-    merges: ["A1:L1", "A2:L2"],
-    autoFilter: `A3:L${Math.max(3, 3 + dataRows.length)}`,
-    widths: [6, 28, 16, 18, 12, 15, 14, 16, 16, 18, 14, 28],
+    merges: [`A1:${lastCol}1`, `A2:${lastCol}2`],
+    autoFilter: `A3:${lastCol}${Math.max(3, 3 + dataRows.length)}`,
+    widths: [
+      6,
+      28,
+      16,
+      18,
+      12,
+      15,
+      14,
+      16,
+      16,
+      16,
+      16,
+      18,
+      14,
+      ...(showPricingStatus ? [16] : []),
+      ...(showMissingPrices ? [28] : []),
+      28,
+    ],
     rows,
   };
 }
@@ -279,53 +339,78 @@ export function exportInventoryReport(
     filteredItems = filteredItems.filter((i) => i.id === filter.itemId);
   }
 
-  let sheet: XlsxSheet;
+  let sheets: XlsxSheet[];
   let filename = `تقرير-المخزون-${today}.xlsx`;
 
   switch (filter.reportType) {
-    case "all_items":
-      sheet = buildItemsSheet("تقرير جميع منتجات المخزون", "جميع المنتجات", filteredItems, summary);
+    case "all_items": {
+      const pricedItems = filteredItems.filter(isInventoryItemFullyPriced);
+      const unpricedItems = filteredItems.filter((i) => !isInventoryItemFullyPriced(i));
+      sheets = [
+        buildItemsSheet("تقرير جميع منتجات المخزون", "جميع المنتجات", filteredItems, summary, { showPricingStatus: true }),
+        buildItemsSheet("المنتجات المسعَّرة (جميع الأسعار مسجّلة)", "المنتجات المسعرة", pricedItems, summary),
+        buildItemsSheet("المنتجات غير المسعَّرة (توجد أسعار ناقصة)", "المنتجات غير المسعرة", unpricedItems, summary, { showMissingPrices: true }),
+      ];
       filename = `تقرير-جميع-المنتجات-${today}.xlsx`;
       break;
+    }
+    case "priced_items": {
+      const pricedItems = filteredItems.filter(isInventoryItemFullyPriced);
+      sheets = [buildItemsSheet("تقرير المنتجات المسعَّرة (جميع الأسعار مسجّلة)", "المنتجات المسعرة", pricedItems, summary)];
+      filename = `تقرير-المنتجات-المسعرة-${today}.xlsx`;
+      break;
+    }
+    case "unpriced_items": {
+      const unpricedItems = filteredItems.filter((i) => !isInventoryItemFullyPriced(i));
+      sheets = [
+        buildItemsSheet("تقرير المنتجات غير المسعَّرة (أسعار ناقصة)", "المنتجات غير المسعرة", unpricedItems, summary, {
+          showMissingPrices: true,
+        }),
+      ];
+      filename = `تقرير-المنتجات-غير-المسعرة-${today}.xlsx`;
+      break;
+    }
     case "valuation": {
       const sorted = [...filteredItems].sort((a, b) => b.totalValue - a.totalValue);
-      sheet = buildItemsSheet("تقرير قيمة المخزون بالجنيه المصري", "قيمة المخزون", sorted, summary);
+      sheets = [buildItemsSheet("تقرير قيمة المخزون بالجنيه المصري", "قيمة المخزون", sorted, summary)];
       filename = `تقرير-قيمة-المخزون-${today}.xlsx`;
       break;
     }
     case "shortages": {
       const shortages = filteredItems.filter((i) => i.isShortage || i.quantity <= i.minQuantity);
-      sheet = buildShortagesSheet(shortages, summary);
+      sheets = [buildShortagesSheet(shortages, summary)];
       filename = `تقرير-نواقص-المخزون-${today}.xlsx`;
       break;
     }
     case "in_movements":
-      sheet = buildMovementsSheet("تقرير الوارد خلال فترة", "حركات الوارد", movements, summary);
+      sheets = [buildMovementsSheet("تقرير الوارد خلال فترة", "حركات الوارد", movements, summary)];
       filename = `تقرير-الوارد-${today}.xlsx`;
       break;
     case "out_movements":
-      sheet = buildMovementsSheet("تقرير السحب خلال فترة", "حركات السحب", movements, summary);
+      sheets = [buildMovementsSheet("تقرير السحب خلال فترة", "حركات السحب", movements, summary)];
       filename = `تقرير-السحب-${today}.xlsx`;
       break;
     case "item_movements":
-      sheet = buildMovementsSheet(
-        `تقرير حركات منتج${filter.itemName ? `: ${filter.itemName}` : ""}`,
-        "حركات المنتج",
-        movements,
-        summary
-      );
+      sheets = [
+        buildMovementsSheet(
+          `تقرير حركات منتج${filter.itemName ? `: ${filter.itemName}` : ""}`,
+          "حركات المنتج",
+          movements,
+          summary
+        ),
+      ];
       filename = `تقرير-حركات-منتج-${today}.xlsx`;
       break;
     case "adjustments":
-      sheet = buildMovementsSheet("تقرير الجرد والتسويات", "الجرد والتسويات", movements, summary);
+      sheets = [buildMovementsSheet("تقرير الجرد والتسويات", "الجرد والتسويات", movements, summary)];
       filename = `تقرير-الجرد-والتسويات-${today}.xlsx`;
       break;
     default:
-      sheet = buildMovementsSheet("تقرير حركات المخزون", "حركات المخزون", movements, summary);
+      sheets = [buildMovementsSheet("تقرير حركات المخزون", "حركات المخزون", movements, summary)];
       filename = `تقرير-حركات-المخزون-${today}.xlsx`;
       break;
   }
 
-  const bytes = buildXlsx([sheet]);
+  const bytes = buildXlsx(sheets);
   downloadBlob(bytes, filename);
 }

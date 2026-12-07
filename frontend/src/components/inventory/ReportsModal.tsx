@@ -5,7 +5,7 @@ import { Button } from "../ui/Button";
 import { FieldWrap, Input, Select } from "../ui/Field";
 import { useToast } from "../ui/ToastProvider";
 import { errorMessage } from "../../lib/api";
-import { exportInventoryReport, type InventoryReportType } from "../../lib/exportInventory";
+import { exportInventoryReport, isInventoryItemFullyPriced, type InventoryReportType } from "../../lib/exportInventory";
 import { inventoryService } from "../../services/inventoryService";
 import type { InventoryCategory, InventoryItem, InventoryMovementType } from "../../types";
 
@@ -19,14 +19,16 @@ interface ReportsModalProps {
 }
 
 const REPORT_OPTIONS: Array<{ value: InventoryReportType; label: string; isMovementReport: boolean }> = [
-  { value: "all_items", label: "1. تقرير جميع المنتجات", isMovementReport: false },
-  { value: "valuation", label: "2. تقرير قيمة المخزون بالجنيه", isMovementReport: false },
-  { value: "shortages", label: "3. تقرير نواقص المخزون", isMovementReport: false },
-  { value: "in_movements", label: "4. تقرير الوارد خلال فترة", isMovementReport: true },
-  { value: "out_movements", label: "5. تقرير السحب خلال فترة", isMovementReport: true },
-  { value: "item_movements", label: "6. تقرير حركات منتج محدد", isMovementReport: true },
-  { value: "adjustments", label: "7. تقرير الجرد والتسويات", isMovementReport: true },
-  { value: "all_movements", label: "8. تقرير شامل لحركات المخزون", isMovementReport: true },
+  { value: "all_items", label: "1. تقرير جميع المنتجات (شامل المسعَّرة وغير المسعَّرة)", isMovementReport: false },
+  { value: "priced_items", label: "2. تقرير المنتجات المسعَّرة (كل الأسعار مسجّلة)", isMovementReport: false },
+  { value: "unpriced_items", label: "3. تقرير المنتجات غير المسعَّرة (أسعار ناقصة)", isMovementReport: false },
+  { value: "valuation", label: "4. تقرير قيمة المخزون بالجنيه", isMovementReport: false },
+  { value: "shortages", label: "5. تقرير نواقص المخزون", isMovementReport: false },
+  { value: "in_movements", label: "6. تقرير الوارد خلال فترة", isMovementReport: true },
+  { value: "out_movements", label: "7. تقرير السحب خلال فترة", isMovementReport: true },
+  { value: "item_movements", label: "8. تقرير حركات منتج محدد", isMovementReport: true },
+  { value: "adjustments", label: "9. تقرير الجرد والتسويات", isMovementReport: true },
+  { value: "all_movements", label: "10. تقرير شامل لحركات المخزون", isMovementReport: true },
 ];
 
 export function ReportsModal({ open, onClose, items, categories, defaultReportType = "all_items", warehouseLabel }: ReportsModalProps) {
@@ -42,6 +44,11 @@ export function ReportsModal({ open, onClose, items, categories, defaultReportTy
   const currentMeta = REPORT_OPTIONS.find((r) => r.value === reportType) ?? REPORT_OPTIONS[0];
   const filteredItemsForSelect =
     categoryId === "all" ? items : items.filter((i) => i.categoryId === categoryId);
+  const activeScopedItems = filteredItemsForSelect.filter(
+    (i) => i.isActive && (itemId === "all" || i.id === itemId)
+  );
+  const pricedCount = activeScopedItems.filter(isInventoryItemFullyPriced).length;
+  const unpricedCount = activeScopedItems.length - pricedCount;
 
   const handleExport = async (e: FormEvent) => {
     e.preventDefault();
@@ -174,6 +181,25 @@ export function ReportsModal({ open, onClose, items, categories, defaultReportTy
                   <option value="RETURN">المرتجعات (RETURN)</option>
                 </Select>
               </FieldWrap>
+            )}
+          </div>
+        )}
+
+        {(reportType === "all_items" || reportType === "priced_items" || reportType === "unpriced_items") && (
+          <div className="rounded-control border border-border bg-background/60 px-3 py-2 text-xs text-muted">
+            {reportType === "all_items" ? (
+              <span>
+                يُصدَّر ملف Excel بثلاث أوراق: <strong>جميع المنتجات ({activeScopedItems.length})</strong>،{" "}
+                <strong>المسعَّرة بالكامل ({pricedCount})</strong>، و<strong>غير المسعَّرة ({unpricedCount})</strong>.
+              </span>
+            ) : reportType === "priced_items" ? (
+              <span>
+                المنتجات المسعَّرة بالكامل (سعر الوحدة، البيع، الإضافة، والحذف أكبر من 0): <strong>{pricedCount}</strong> منتج.
+              </span>
+            ) : (
+              <span>
+                المنتجات غير المسعَّرة (تفتقد أي سعر من سعر الوحدة حتى سعر الحذف): <strong>{unpricedCount}</strong> منتج.
+              </span>
             )}
           </div>
         )}
