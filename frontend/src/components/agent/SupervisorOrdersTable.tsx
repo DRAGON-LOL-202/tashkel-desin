@@ -306,7 +306,7 @@ export function SupervisorOrdersTable({
                         </Button>
                       )}
 
-                      {isRegistered && (
+                      {(isDraft || isRegistered) && (
                         <Button
                           size="sm"
                           variant="danger"

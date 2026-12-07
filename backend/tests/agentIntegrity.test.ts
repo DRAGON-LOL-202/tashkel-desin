@@ -134,9 +134,10 @@ describe("2.2 البوليصة: قيد قاعدة البيانات هو الضم
     expect(rs.filter((r) => r.status === 409).length).toBe(2);
   });
 
-  it("رقم سبق تخصيصه لفتاة (حتى بعد حذف المسودة أو الإلغاء) لا يُستخدم يدوياً", async () => {
+  it("رقم سبق تخصيصه لفتاة (حتى بعد إلغاء المسودة، والحذف ممنوع 403) لا يُستخدم يدوياً", async () => {
     const draft = await mk(ag2);
-    expect((await api(ag2).delete(`/api/agent/orders/${draft.id}`)).status).toBe(200);
+    expect((await api(ag2).delete(`/api/agent/orders/${draft.id}`)).status).toBe(403);
+    expect((await cancel(ag2, draft.id)).status).toBe(200);
     const r = await api(admin).post("/api/sales/orders").send({ date: D, waybill: draft.waybill, closerName: "س", notes: "", lines: [{ productId: box.id, quantity: 1 }] });
     expect(r.status).toBe(409);
     const next = await mk(ag2); // العداد يتقدم ولا يعيد الرقم

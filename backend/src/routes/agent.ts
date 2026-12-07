@@ -820,18 +820,11 @@ agentRouter.patch(
   })
 );
 
-// الحذف قبل التصدير فقط. رقم البوليصة لا يُعاد استخدامه (العداد لا ينقص).
+// حذف الأوردر غير متاح من حساب الفتاة؛ تُستخدم خاصية «إلغاء الأوردر» (مع ذكر السبب) حتى قبل التصدير، ويبقى الرقم مسجلاً ولا يُعاد استخدامه.
 agentRouter.delete(
   "/orders/:id",
-  asyncHandler(async (req, res) => {
-    const agentId = req.user!.id;
-    const own = await getOwnOrder(agentId, req.params.id);
-    await prisma().$transaction(async (tx) => {
-      const locked = await lockOwnOrder(tx, agentId, own.id);
-      if (locked.status !== "DRAFT") throw conflict("لا يمكن حذف أوردر بعد تصديره. استخدم «إلغاء الأوردر» مع ذكر السبب.");
-      await tx.agentOrder.delete({ where: { id: own.id } });
-    });
-    res.json({ ok: true });
+  asyncHandler(async (_req, _res) => {
+    throw forbidden("حذف الأوردر غير متاح للفتاة؛ يمكنك استخدام «إلغاء الأوردر» مع ذكر السبب.");
   })
 );
 
@@ -943,10 +936,10 @@ agentRouter.post(
 );
 
 /**
- * إلغاء أوردر مصدَّر قبل التنفيذ مع مزامنة أوردر المبيعات الرئيسي وسجل الحالات.
+ * إلغاء أوردر قبل التنفيذ (سواء كان غير مصدَّر `DRAFT` أو مصدَّراً في مرحلة `REGISTERED`) مع مزامنة أوردر المبيعات وسجل الحالات إن وُجد.
  * عند تمرير restrictToAgentId يُقفل الأوردر للفتاة صاحبته فقط.
  */
-async function cancelExportedAgentOrder(actorId: string, orderId: string, reason: string, restrictToAgentId?: string) {
+async function cancelAgentOrder(actorId: string, orderId: string, reason: string, restrictToAgentId?: string) {
   return prisma().$transaction(async (tx) => {
     let locked: { id: string; status: string; salesOrderId: string | null };
     if (restrictToAgentId) {
@@ -958,16 +951,9 @@ async function cancelExportedAgentOrder(actorId: string, orderId: string, reason
       if (rows.length === 0) throw notFound("الأوردر غير موجود");
       locked = rows[0];
     }
-    if (locked.status === "DRAFT") {
-      throw conflict(
-        restrictToAgentId
-          ? "الأوردر لم يُصدَّر بعد؛ يمكنك حذفه بدل إلغائه."
-          : "الأوردر لم يُصدَّر بعد؛ يمكن للفتاة تعديله أو حذفه قبل التصدير."
-      );
-    }
     if (locked.status === "CANCELLED") throw conflict("الأوردر ملغي بالفعل");
     const now = new Date();
-    // مزامنة أوردر المبيعات الرئيسي في نفس المعاملة بناءً على locked.salesOrderId المقروء بعد القفل (يمنع سباق التصدير والإلغاء)
+    // مزامنة أوردر المبيعات الرئيسي في نفس المعاملة إذا كان الأوردر مصدَّراً بناءً على locked.salesOrderId المقروء بعد القفل
     if (locked.salesOrderId) {
       await tx.$queryRaw`SELECT "id" FROM "SalesOrder" WHERE "id" = ${locked.salesOrderId} FOR UPDATE`;
       const so = await tx.salesOrder.findUnique({ where: { id: locked.salesOrderId }, select: { status: true, stockDeducted: true } });
@@ -1057,7 +1043,7 @@ agentRouter.post(
   })
 );
 
-// إلغاء بعد التصدير وقبل التنفيذ فقط: سبب إلزامي + تأكيد، يُحفظ السجل ويبقى الأوردر ورقم بوليصته. بعد التنفيذ يُعالج عبر المرتجع من المشرف/الإدارة.
+// إلغاء قبل التنفيذ (قبل التصدير أو بعده): سبب إلزامي + تأكيد، يُحفظ السجل ويبقى الأوردر ورقم بوليصته. بعد التنفيذ يُعالج عبر المرتجع من المشرف/الإدارة.
 agentRouter.post(
   "/orders/:id/cancel",
   asyncHandler(async (req, res) => {
@@ -1065,7 +1051,7 @@ agentRouter.post(
     const agentId = req.user!.id;
     const orderId = idOf(req.params.id);
     if (!orderId) throw notFound("الأوردر غير موجود");
-    const cancelledId = await cancelExportedAgentOrder(agentId, orderId, body.reason, agentId);
+    const cancelledId = await cancelAgentOrder(agentId, orderId, body.reason, agentId);
     const updated = await prisma().agentOrder.findUniqueOrThrow({ where: { id: cancelledId }, include: agentOrderInclude });
     res.json({ order: serializeAgentOrder(updated) });
   })
@@ -1721,14 +1707,14 @@ agentSupervisorRouter.patch(
   })
 );
 
-// إلغاء أوردر مصدَّر قبل التنفيذ عبر مشرف الفتيات (أو الإدارة): سبب إلزامي + تأكيد مع حفظ السجل وبوليصة الفتاة.
+// إلغاء أوردر قبل التنفيذ (مسودة أو مصدَّر قبل التنفيذ) عبر مشرف الفتيات (أو الإدارة): سبب إلزامي + تأكيد مع حفظ السجل وبوليصة الفتاة.
 agentSupervisorRouter.post(
   "/orders/:id/cancel",
   asyncHandler(async (req, res) => {
     const body = cancelOrderSchema.parse(req.body);
     const orderId = idOf(req.params.id);
     if (!orderId) throw notFound("الأوردر غير موجود");
-    const cancelledId = await cancelExportedAgentOrder(req.user!.id, orderId, body.reason);
+    const cancelledId = await cancelAgentOrder(req.user!.id, orderId, body.reason);
     const updated = await prisma().agentOrder.findUniqueOrThrow({ where: { id: cancelledId }, include: supervisorOrderInclude });
     res.json({ order: serializeSupervisorOrder(updated) });
   })

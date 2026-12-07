@@ -1,12 +1,11 @@
 import { useCallback, useMemo, useState } from "react";
-import { Ban, CalendarClock, ChevronDown, ChevronUp, Eye, Pencil, Plus, RotateCcw, Search, Send, Trash2 } from "lucide-react";
+import { Ban, CalendarClock, ChevronDown, ChevronUp, Eye, Pencil, Plus, RotateCcw, Search, Send } from "lucide-react";
 import { AppLayout } from "../components/layout/AppLayout";
 import { Header } from "../components/header/Header";
 import { useAuth } from "../components/auth/AuthProvider";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
-import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Input, Select } from "../components/ui/Field";
 import { PaginationBar } from "../components/ui/PaginationBar";
@@ -62,7 +61,6 @@ export default function AgentOrdersPage() {
   const [expandedBoxes, setExpandedBoxes] = useState<Set<string>>(new Set());
   const [cancelling, setCancelling] = useState<AgentOrder | null>(null);
   const [postponing, setPostponing] = useState<AgentOrder | null>(null);
-  const [deleting, setDeleting] = useState<AgentOrder | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [exportList, setExportList] = useState<AgentOrder[] | null>(null);
 
@@ -135,12 +133,6 @@ export default function AgentOrdersPage() {
     if (r.ok) show(target && target !== "new" ? "تم حفظ التعديل" : `أُضيف الأوردر ${r.value.waybill}`);
     await refresh();
     return r.ok;
-  };
-
-  const doDelete = async (o: AgentOrder) => {
-    const r = await run(() => agentService.remove(o.id));
-    if (r.ok) show("تم حذف المسودة");
-    await refresh();
   };
 
   const doCancel = async (o: AgentOrder, reason: string) => {
@@ -331,8 +323,8 @@ export default function AgentOrdersPage() {
           {orderRows.map((o) => {
             const badge = agentOrderBadge(o);
             const isDraft = o.status === "DRAFT";
-            const canCancelOrder = o.status === "EXPORTED" && (o.salesStatus === null || o.salesStatus === "REGISTERED");
-            const canPostpone = isDraft || canCancelOrder;
+            const canCancelOrder = isDraft || (o.status === "EXPORTED" && (o.salesStatus === null || o.salesStatus === "REGISTERED"));
+            const canPostpone = canCancelOrder;
             const hasComponents = o.lines.some((l) => l.components.length > 0);
             const isExpanded = expandedBoxes.has(o.id);
             return (
@@ -459,9 +451,6 @@ export default function AgentOrdersPage() {
                       <Button size="sm" variant="secondary" icon={<Pencil size={13} />} onClick={() => setEditing(o)}>
                         تعديل
                       </Button>
-                      <Button size="sm" variant="danger" icon={<Trash2 size={13} />} onClick={() => setDeleting(o)}>
-                        حذف
-                      </Button>
                     </>
                   )}
                   {canCancelOrder && (
@@ -531,7 +520,6 @@ export default function AgentOrdersPage() {
       {exportList && <ExportModal open orders={exportList} onClose={() => setExportList(null)} onConfirm={() => doExport(exportList)} />}
       {cancelling && <CancelModal open order={cancelling} onClose={() => setCancelling(null)} onConfirm={(reason) => doCancel(cancelling, reason)} />}
       {postponing && <PostponeModal open order={postponing} onClose={() => setPostponing(null)} onConfirm={(d) => doPostpone(postponing, d)} />}
-      <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} onConfirm={() => deleting && void doDelete(deleting)} title="حذف المسودة؟" description={deleting ? `سيُحذف الأوردر ${deleting.waybill} نهائياً قبل التصدير، ولن يُعاد استخدام رقمه.` : undefined} confirmLabel="حذف" />
     </AppLayout>
   );
 }

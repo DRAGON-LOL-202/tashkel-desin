@@ -161,7 +161,7 @@ export function summarize(rows: AccountingRow[]): AgentSummary {
 }
 
 /** الحسابات العامة: سعر الخروج من المخزون + سعر الخروج (من الفتاة) + الشحن + فرق الصرف %. الإجمالي الكلي = سعر الخروج + الشحن. */
-export function generalAccounts(rows: AccountingRow[], draftCount = 0) {
+export function generalAccounts(rows: AccountingRow[], draftCount = 0, unexportedCancelledCount = 0) {
   const delivered = rows.filter(isDelivered);
   const inventorySellCents = delivered.reduce((a, r) => a + r.sellCents, 0);
   const exitPriceCents = delivered.reduce((a, r) => a + (r.exitCents ?? r.sellCents), 0);
@@ -171,13 +171,13 @@ export function generalAccounts(rows: AccountingRow[], draftCount = 0) {
   const pct = (part: number) => (grandCents === 0 ? 0 : Math.round((part / grandCents) * 10000) / 100);
   const priceDiffPercent = inventorySellCents === 0 ? 0 : Math.round((priceDiffCents / inventorySellCents) * 10000) / 100;
   return {
-    // نفس تعريف حساب الفتاة: كل الأوردرات (مسودات + مصدَّرة + ملغاة) ⇒ الإجمالي العام = مجموع حسابات الفتيات
-    totalOrders: rows.length + draftCount,
+    // نفس تعريف حساب الفتاة: كل الأوردرات (مسودات + غير مصدَّرة ملغاة + مصدَّرة + ملغاة) ⇒ الإجمالي العام = مجموع حسابات الفتيات
+    totalOrders: rows.length + draftCount + unexportedCancelledCount,
     draftCount: draftCount + rows.filter((r) => r.agentStatus === "DRAFT").length,
     deliveredCount: delivered.length,
     shippedCount: rows.filter(isShipped).length,
     returnedCount: rows.filter(isReturned).length,
-    cancelledCount: rows.filter((r) => r.agentStatus === "CANCELLED").length,
+    cancelledCount: unexportedCancelledCount + rows.filter((r) => r.agentStatus === "CANCELLED").length,
     /** سعر الخروج من المخزون (قيمة مكونات المخزون للأوردرات المسلّمة) */
     deliveredSales: fromCents(inventorySellCents),
     /** سعر الخروج الذي أدخلته الفتيات للأوردرات المسلّمة */

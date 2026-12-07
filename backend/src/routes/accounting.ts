@@ -425,8 +425,12 @@ accountingRouter.get(
 
 // ===== حسابات الفتيات (المحاسب والإدارة) =====
 async function agentSummaries(range: Record<string, unknown>) {
-  const drafts = await prisma().agentOrder.groupBy({ by: ["agentId"], where: { status: "DRAFT", ...dateFilter(range) }, _count: { _all: true } });
+  const [drafts, unexpCancelled] = await Promise.all([
+    prisma().agentOrder.groupBy({ by: ["agentId"], where: { status: "DRAFT", ...dateFilter(range) }, _count: { _all: true } }),
+    prisma().agentOrder.groupBy({ by: ["agentId"], where: { status: "CANCELLED", salesOrderId: null, ...dateFilter(range) }, _count: { _all: true } }),
+  ]);
   const draftBy = new Map(drafts.map((d) => [d.agentId, d._count._all]));
+  const unexpCancelledBy = new Map(unexpCancelled.map((d) => [d.agentId, d._count._all]));
   const rows = await loadAccountingRows(dateFilter(range));
   const byAgent = new Map<string, AccountingRow[]>();
   for (const r of rows) {
@@ -435,7 +439,7 @@ async function agentSummaries(range: Record<string, unknown>) {
     else byAgent.set(r.agentId, [r.row]);
   }
   // يشمل كل فتيات المبيعات الحاليات + أي موظفة تغيّر دورها لاحقاً ولها أوردرات تاريخية حتى يبقى المجموع مطابقاً للحسابات العامة
-  const historicalIds = [...new Set([...byAgent.keys(), ...draftBy.keys()])];
+  const historicalIds = [...new Set([...byAgent.keys(), ...draftBy.keys(), ...unexpCancelledBy.keys()])];
   const agents = await prisma().user.findMany({
     where: historicalIds.length > 0 ? { OR: [{ role: "SALES_AGENT" }, { id: { in: historicalIds } }] } : { role: "SALES_AGENT" },
     orderBy: { name: "asc" },
@@ -444,7 +448,17 @@ async function agentSummaries(range: Record<string, unknown>) {
   const perAgent = agents.map((a) => {
     const s = summarize(byAgent.get(a.id) ?? []);
     const unexported = draftBy.get(a.id) ?? 0;
-    return { agentId: a.id, agentName: a.name, isActive: a.isActive, prefix: a.agentProfile?.prefix ?? null, ...s, unexported, total: s.total + unexported };
+    const unexpCan = unexpCancelledBy.get(a.id) ?? 0;
+    return {
+      agentId: a.id,
+      agentName: a.name,
+      isActive: a.isActive,
+      prefix: a.agentProfile?.prefix ?? null,
+      ...s,
+      cancelled: s.cancelled + unexpCan,
+      unexported,
+      total: s.total + unexported + unexpCan,
+    };
   });
   return perAgent;
 }
@@ -484,8 +498,11 @@ accountingRouter.get(
     const bucketRaw = typeof req.query.bucket === "string" ? req.query.bucket : "all";
     const bucket: Bucket = (BUCKETS as readonly string[]).includes(bucketRaw) ? (bucketRaw as Bucket) : "all";
     const range = dateFilter(req.query);
-    // المسودات تخضع لنفس فلتر الفترة الزمنية مثل بقية الحالات
-    const drafts = await prisma().agentOrder.count({ where: { agentId, status: "DRAFT", ...range } });
+    // المسودات والملغاة قبل التصدير تخضع لنفس فلتر الفترة الزمنية مثل بقية الحالات
+    const [drafts, unexpCancelled] = await Promise.all([
+      prisma().agentOrder.count({ where: { agentId, status: "DRAFT", ...range } }),
+      prisma().agentOrder.count({ where: { agentId, status: "CANCELLED", salesOrderId: null, ...range } }),
+    ]);
     // مسح واحد فقط يبني صفوف الملخص وقائمة الفئة المطلوبة معاً
     const rows: AccountingRow[] = [];
     const orders: ReturnType<typeof serialize>[] = [];
@@ -501,7 +518,7 @@ accountingRouter.get(
     const summary = summarize(rows);
     res.json({
       agent,
-      summary: { ...summary, unexported: drafts, total: summary.total + drafts },
+      summary: { ...summary, unexported: drafts, cancelled: summary.cancelled + unexpCancelled, total: summary.total + drafts + unexpCancelled },
       orders: bucket === "draft" ? [] : orders,
       ordersTotal: bucket === "draft" ? drafts : ordersTotal,
       hasMore: bucket === "draft" ? false : ordersTotal > orders.length,
@@ -525,9 +542,10 @@ accountingRouter.get(
   asyncHandler(async (req, res) => {
     const range = dateFilter(req.query);
     const salesPageParam = typeof req.query.salesPageId === "string" ? req.query.salesPageId.trim() : "";
-    const [allPages, draftGroups] = await Promise.all([
+    const [allPages, draftGroups, unexpCancelGroups] = await Promise.all([
       prisma().salesPage.findMany({ orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true, isActive: true } }),
       prisma().agentOrder.groupBy({ by: ["salesPageId"], where: { status: "DRAFT", ...range }, _count: { _all: true } }),
+      prisma().agentOrder.groupBy({ by: ["salesPageId"], where: { status: "CANCELLED", salesOrderId: null, ...range }, _count: { _all: true } }),
     ]);
 
     const allRows: AccountingRow[] = [];
@@ -549,33 +567,42 @@ accountingRouter.get(
       totalDrafts += d._count._all;
     }
 
+    const cancelledByPage = new Map<string | null, number>();
+    let totalUnexpCancelled = 0;
+    for (const c of unexpCancelGroups) {
+      const k = c.salesPageId ?? null;
+      cancelledByPage.set(k, (cancelledByPage.get(k) ?? 0) + c._count._all);
+      totalUnexpCancelled += c._count._all;
+    }
+
     const byPage: Array<{ pageId: string | null; pageName: string; isActive: boolean } & ReturnType<typeof generalAccounts>> = allPages.map((p) => ({
       pageId: p.id,
       pageName: p.name,
       isActive: p.isActive,
-      ...generalAccounts(rowsByPage.get(p.id) ?? [], draftsByPage.get(p.id) ?? 0),
+      ...generalAccounts(rowsByPage.get(p.id) ?? [], draftsByPage.get(p.id) ?? 0, cancelledByPage.get(p.id) ?? 0),
     }));
 
     const unassignedRows = rowsByPage.get(null) ?? [];
     const unassignedDrafts = draftsByPage.get(null) ?? 0;
-    if (unassignedRows.length > 0 || unassignedDrafts > 0) {
+    const unassignedCancelled = cancelledByPage.get(null) ?? 0;
+    if (unassignedRows.length > 0 || unassignedDrafts > 0 || unassignedCancelled > 0) {
       byPage.push({
         pageId: null,
         pageName: "غير محددة",
         isActive: true,
-        ...generalAccounts(unassignedRows, unassignedDrafts),
+        ...generalAccounts(unassignedRows, unassignedDrafts, unassignedCancelled),
       });
     }
 
     let general: ReturnType<typeof generalAccounts>;
     if (salesPageParam === "unassigned") {
-      general = generalAccounts(unassignedRows, unassignedDrafts);
+      general = generalAccounts(unassignedRows, unassignedDrafts, unassignedCancelled);
     } else if (salesPageParam) {
       const pid = idOf(salesPageParam);
-      general = pid ? generalAccounts(rowsByPage.get(pid) ?? [], draftsByPage.get(pid) ?? 0) : generalAccounts([], 0);
+      general = pid ? generalAccounts(rowsByPage.get(pid) ?? [], draftsByPage.get(pid) ?? 0, cancelledByPage.get(pid) ?? 0) : generalAccounts([], 0, 0);
     } else {
-      // «إجمالي الأوردرات» يشمل المسودات في كل الشاشات؛ المسودات هنا لفتيات مسجَّلات بنفس الفترة
-      general = generalAccounts(allRows, totalDrafts);
+      // «إجمالي الأوردرات» يشمل المسودات والملغاة قبل التصدير في كل الشاشات
+      general = generalAccounts(allRows, totalDrafts, totalUnexpCancelled);
     }
 
     res.json({ general, byPage });

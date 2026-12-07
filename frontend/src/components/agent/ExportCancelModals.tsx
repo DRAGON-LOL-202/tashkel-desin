@@ -33,7 +33,7 @@ export function ExportModal({ open, onClose, orders, onConfirm }: ExportModalPro
         ))}
       </div>
       <p className="mb-1 text-sm text-text">إجمالي سعر البيع: <b className="tabular-nums">{fmtMoney(total)}</b></p>
-      <p className="mb-4 text-xs text-muted">بعد التصدير تظهر الأوردرات لفريق التنفيذ، ولا يمكن حذفها نهائياً (الإلغاء متاح قبل التنفيذ مع ذكر السبب).</p>
+      <p className="mb-4 text-xs text-muted">بعد التصدير تظهر الأوردرات لفريق التنفيذ، ويمكن إلغاؤها قبل التنفيذ فقط مع ذكر السبب.</p>
       <div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={onClose}>
           رجوع
@@ -199,7 +199,7 @@ interface CancelModalProps {
   onConfirm: (reason: string) => Promise<boolean>;
 }
 
-// إلغاء أوردر مصدَّر قبل التنفيذ: السبب إلزامي (3 أحرف على الأقل كما في الباكند) + تأكيد صريح
+// إلغاء أوردر قبل التنفيذ (سواء قبل التصدير أو بعده): السبب إلزامي (3 أحرف على الأقل كما في الباكند) + تأكيد صريح
 export function CancelModal({ open, onClose, order, onConfirm }: CancelModalProps) {
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");

@@ -68,12 +68,24 @@ describe("الترقيم وحسابات الفتيات", () => {
     expect((await api(admin).put(`/api/sales-agents/${ag2Id}/prefix`).send({ prefix: 500 })).status).toBe(409); // مستخدم
   });
 
-  it("ترقيم مستقل لكل فتاة ولا يُعاد استخدام الرقم بعد الحذف", async () => {
+  it("ترقيم مستقل لكل فتاة، إلغاء المسودة متاح والحذف ممنوع للفتاة ولا يُعاد استخدام الرقم", async () => {
     const a1 = await mk(ag1);
     const a2 = await mk(ag1);
     const b1 = await mk(ag2);
     expect([a1.waybill, a2.waybill, b1.waybill]).toEqual(["500001", "500002", "600001"]);
-    expect((await api(ag1).delete(`/api/agent/orders/${a2.id}`)).status).toBe(200);
+    // حذف الأوردر ممنوع للفتاة (403)
+    expect((await api(ag1).delete(`/api/agent/orders/${a2.id}`)).status).toBe(403);
+    // إلغاء المسودة قبل التصدير متاح ويحفظ الرقم ولا يعيده
+    const canDraft = await api(ag1).post(`/api/agent/orders/${a2.id}/cancel`).send({ reason: "تراجع العميلة", confirm: true });
+    expect(canDraft.status).toBe(200);
+    expect(canDraft.body.order).toMatchObject({ id: a2.id, waybill: "500002", status: "CANCELLED", cancelReason: "تراجع العميلة" });
+    expect((await prisma().agentOrder.findUniqueOrThrow({ where: { id: a2.id } })).salesOrderId).toBeNull();
+    // بعد الإلغاء: لا تعديل (409) ولا تكرار إلغاء (409) ولا تصدير (CANCELLED)
+    expect((await api(ag1).patch(`/api/agent/orders/${a2.id}`).send({ notes: "محاولة" })).status).toBe(409);
+    expect((await api(ag1).post(`/api/agent/orders/${a2.id}/cancel`).send({ reason: "تاني", confirm: true })).status).toBe(409);
+    const expCancelled = await api(ag1).post("/api/agent/orders/export").send({ ids: [a2.id], confirm: true });
+    expect(expCancelled.status).toBe(200);
+    expect(expCancelled.body.results).toEqual([{ id: a2.id, result: "CANCELLED" }]);
     const a3 = await mk(ag1);
     expect(a3.waybill).toBe("500003");
   });
@@ -104,13 +116,13 @@ describe("العزل والصلاحيات", () => {
   beforeAll(async () => {
     foreign = await mk(ag2, 50);
   });
-  it("الفتاة لا ترى ولا تعدّل ولا تحذف ولا تصدّر ولا تلغي أوردر فتاة أخرى (404)", async () => {
+  it("الفتاة لا ترى ولا تعدّل ولا تصدّر ولا تلغي أوردر فتاة أخرى (404)، والحذف ممنوع للفتاة (403)", async () => {
     const list = await api(ag1).get("/api/agent/orders");
     expect(list.status).toBe(200);
     expect(list.body.orders.every((o: any) => o.waybill.startsWith("500"))).toBe(true);
     expect(list.body.orders.find((o: any) => o.id === foreign.id)).toBeUndefined();
     expect((await api(ag1).patch(`/api/agent/orders/${foreign.id}`).send({ notes: "x" })).status).toBe(404);
-    expect((await api(ag1).delete(`/api/agent/orders/${foreign.id}`)).status).toBe(404);
+    expect((await api(ag1).delete(`/api/agent/orders/${foreign.id}`)).status).toBe(403);
     // الفتاة تصدّر أوردراتها فقط، وأوردر فتاة أخرى يفشل دون كشف وجوده
     const foreignExp = await api(ag1).post("/api/agent/orders/export").send({ ids: [foreign.id], confirm: true });
     expect(foreignExp.status).toBe(200);
@@ -173,10 +185,10 @@ describe("التصدير وتدفق المخزون", () => {
     expect(both.every((x) => x.status === 200)).toBe(true);
     expect(await prisma().salesOrder.count({ where: { waybill: o.waybill } })).toBe(1);
   });
-  it("بعد التصدير: لا تعديل ولا حذف من الفتاة (409)، وغير ADMIN ممنوع من حذف أوردر المبيعات (403)", async () => {
+  it("بعد التصدير: لا تعديل من الفتاة (409) ولا حذف (403)، وغير ADMIN ممنوع من حذف أوردر المبيعات (403)", async () => {
     const mgrTok = await login("amr");
     expect((await api(ag1).patch(`/api/agent/orders/${o.id}`).send({ notes: "x" })).status).toBe(409);
-    expect((await api(ag1).delete(`/api/agent/orders/${o.id}`)).status).toBe(409);
+    expect((await api(ag1).delete(`/api/agent/orders/${o.id}`)).status).toBe(403);
     expect((await api(mgrTok).delete(`/api/sales/orders/${so}`)).status).toBe(403);
     expect((await api(sup).delete(`/api/sales/orders/${so}`)).status).toBe(403);
     expect((await api(edit).delete(`/api/sales/orders/${so}`)).status).toBe(403);
@@ -1134,19 +1146,26 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     expect(exportedList.body.orders[0].exportedByName).toBe(supUser.name);
   });
 
-  it("مشرف الفتيات يلغي أوردراً مصدَّراً قبل التنفيذ مع مزامنة المبيعات دون لمس المخزون، مع بقاء الإلغاء متاحاً للفتاة", async () => {
+  it("مشرف الفتيات والفتاة يلغيان الأوردر قبل التنفيذ (قبل التصدير وبعده) مع مزامنة المبيعات والحسابات دون لمس المخزون", async () => {
     const D7 = "2026-12-12";
     const supUser = await makeUser("ag_sup_cancel", "SALES_AGENT_SUPERVISOR");
     const supTok = await login(supUser.username);
     const pagesRes = await api(ag1).get("/api/agent/pages");
     const activePageId = pagesRes.body.pages[0].id as string;
 
-    const draftOrder = await mk(ag1, 180, { date: D7, customerName: "مسودة لا تُلغى", salesPageId: activePageId });
+    const draftOrderSup = await mk(ag1, 180, { date: D7, customerName: "مسودة تلغى من المشرف", salesPageId: activePageId });
+    const draftOrderGirl = await mk(ag1, 180, { date: D7, customerName: "مسودة تلغى من الفتاة", salesPageId: activePageId });
     const preExecOrder = await mk(ag1, 180, { date: D7, customerName: "ملغي من المشرف", salesPageId: activePageId });
     const execOrder = await mk(ag2, 180, { date: D7, customerName: "منفذ لا يُلغى", salesPageId: activePageId });
 
-    // مسودة ← 409، وبلا تأكيد/سبب قصير ← 400
-    expect((await api(supTok).post(`/api/agent-supervisor/orders/${draftOrder.id}/cancel`).send({ reason: "سبب صالح", confirm: true })).status).toBe(409);
+    // إلغاء المسودة قبل التصدير: متاح للفتاة وللمشرف مع حفظ السجل وبلا أي أثر على المخزون
+    const draftSupCan = await api(supTok).post(`/api/agent-supervisor/orders/${draftOrderSup.id}/cancel`).send({ reason: "إلغاء مسودة من المشرف", confirm: true });
+    expect(draftSupCan.status).toBe(200);
+    expect(draftSupCan.body.order).toMatchObject({ id: draftOrderSup.id, status: "CANCELLED", cancelReason: "إلغاء مسودة من المشرف" });
+
+    const draftGirlCan = await api(ag1).post(`/api/agent/orders/${draftOrderGirl.id}/cancel`).send({ reason: "إلغاء مسودة من الفتاة", confirm: true });
+    expect(draftGirlCan.status).toBe(200);
+    expect(draftGirlCan.body.order).toMatchObject({ id: draftOrderGirl.id, status: "CANCELLED", cancelReason: "إلغاء مسودة من الفتاة" });
 
     expect((await api(supTok).post("/api/agent-supervisor/orders/export").send({ ids: [preExecOrder.id, execOrder.id], confirm: true })).status).toBe(200);
     const soExecId = await salesOrderOf(execOrder.id);
@@ -1197,6 +1216,22 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     const girlCancel = await api(ag1).post(`/api/agent/orders/${girlOwn.id}/cancel`).send({ reason: "ألغت الفتاة", confirm: true });
     expect(girlCancel.status).toBe(200);
     expect(girlCancel.body.order.status).toBe("CANCELLED");
+
+    // عدّادات الحسابات تطابق المسودات الملغاة والمصدَّرة الملغاة في كل الشاشات (يذكر يوم التصدير لـ preExec/girlOwn ويوم D7 للمسودات)
+    const expDayD7 = workDateOf(new Date());
+    const [agListD7, acctAgentsD7, acctOneD7, acctGenD7] = await Promise.all([
+      api(acct).get(`/api/accounting/agents?from=${D7}&to=${D7}`),
+      api(acct).get(`/api/accounting/agents/${ag1Id}?from=${D7}&to=${D7}`),
+      api(acct).get(`/api/accounting/agents/${ag1Id}?from=${expDayD7}&to=${expDayD7}`),
+      api(acct).get(`/api/accounting/general?from=${D7}&to=${D7}`),
+    ]);
+    const ag1RowD7 = (agListD7.body.agents as { agentId: string; cancelled: number; total: number }[]).find((a) => a.agentId === ag1Id)!;
+    expect(ag1RowD7.cancelled).toBeGreaterThanOrEqual(2);
+    expect(acctAgentsD7.body.summary.cancelled).toBe(ag1RowD7.cancelled);
+    expect(acctAgentsD7.body.summary.total).toBe(ag1RowD7.total);
+    expect(acctGenD7.body.general.cancelledCount).toBe(agListD7.body.totals.cancelled);
+    expect(acctGenD7.body.general.totalOrders).toBe(agListD7.body.totals.total);
+    expect(acctOneD7.body.summary.cancelled).toBeGreaterThanOrEqual(2);
   });
 
   it("قائمة الإضافة للفتاة (/api/agent/items) تقتصر على «اكسسوارات وهدايا» فقط مع السماح بالمكوّن الخام الافتراضي داخل البوكس الثابت", async () => {
