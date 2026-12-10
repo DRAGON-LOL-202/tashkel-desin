@@ -214,7 +214,7 @@ export const accountingService = {
     return api<FollowList>("/accounting/orders", { query: params });
   },
 
-  async setStatus(id: string, status: "SHIPPED" | "DELIVERED"): Promise<FollowOrder> {
+  async setStatus(id: string, status: "EXECUTED" | "SHIPPED" | "DELIVERED"): Promise<FollowOrder> {
     const { order } = await api<{ order: FollowOrder }>(`/accounting/orders/${id}/status`, { method: "PATCH", body: { status } });
     return order;
   },

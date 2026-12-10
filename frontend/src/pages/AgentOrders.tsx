@@ -18,7 +18,7 @@ import { clearOrderDraft, hasMeaningfulDraftData, loadOrderDraft, orderDraftKey,
 import { waybillFromAgentOrder } from "../lib/waybillPdf";
 import { BUCKET_LABEL, BUCKET_ORDER, agentOrderBadge } from "../components/agent/meta";
 import { fmtMoney } from "../components/inventory/format";
-import { formatArabicDate, todayISO } from "../lib/date";
+import { formatArabicDate, formatArabicTime, todayISO } from "../lib/date";
 import type { SyncChannel } from "../lib/liveSync";
 import { useResource } from "../hooks/useResource";
 import { useSafeAction } from "../hooks/useSafeAction";
@@ -342,7 +342,10 @@ export default function AgentOrdersPage() {
                   <span className="text-base font-bold tabular-nums text-text">{o.waybill}</span>
                   <Badge color={badge.color}>{badge.label}</Badge>
                   {o.salesPageName && <Badge color="#2E8BC0">{o.salesPageName}</Badge>}
-                  <span className="text-xs text-muted">{formatArabicDate(o.date)}</span>
+                  <span className="text-xs text-muted">
+                    {formatArabicDate(o.date)}
+                    {o.exportedAt ? ` • تصدير: ${formatArabicTime(o.exportedAt)}` : ""}
+                  </span>
                   <div className="ms-auto flex flex-wrap items-baseline gap-2 text-end">
                     <span className="text-sm font-bold tabular-nums text-text">{fmtMoney(o.sellPrice)}</span>
                     {o.shippingPrice != null && (

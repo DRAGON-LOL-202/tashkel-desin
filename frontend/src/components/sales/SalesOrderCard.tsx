@@ -3,7 +3,7 @@ import { AlertTriangle, Calendar, CalendarDays, ChevronDown, CircleHelp, Coins, 
 import type { ReactNode } from "react";
 import type { InventoryItem, SalesOrder, SalesOrderPatch, SalesOrderStatus, SalesProduct } from "../../types";
 import { fmtMoney, fmtQty } from "../inventory/format";
-import { formatArabicDate } from "../../lib/date";
+import { formatArabicDate, formatArabicTime } from "../../lib/date";
 import { OrderComponentsEditor } from "./OrderComponentsEditor";
 import { MoveOrderModal } from "./MoveOrderModal";
 import { OrderEditModal } from "./OrderEditModal";
@@ -156,6 +156,16 @@ export function SalesOrderCard({ order, index, showDate, products, closers, onPa
           <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-background/60 px-2.5 text-xs font-medium text-muted">
             <Calendar size={16} className="text-primary-deep" />
             {formatArabicDate(order.date, "d MMMM yyyy")}
+            {order.exportedAt ? ` • ${formatArabicTime(order.exportedAt)}` : ""}
+          </span>
+        )}
+        {!showDate && order.exportedAt && (
+          <span
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-background/60 px-2.5 text-xs font-medium text-muted"
+            title={`صُدّر للإنتاج: ${formatArabicDate(order.exportedAt, "d MMMM yyyy")} ${formatArabicTime(order.exportedAt)}`}
+          >
+            <Calendar size={14} className="text-primary-deep" />
+            تصدير: {formatArabicTime(order.exportedAt)}
           </span>
         )}
         {canFlagReturn && order.status !== "RETURNED" && (

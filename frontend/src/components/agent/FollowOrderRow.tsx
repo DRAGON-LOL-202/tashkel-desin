@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Eye, Flag, History, PackageCheck, Printer, Truck } from "lucide-react";
+import { Eye, Flag, History, PackageCheck, Printer, RotateCcw, Truck } from "lucide-react";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { fmtMoney } from "../inventory/format";
-import { formatArabicDate } from "../../lib/date";
+import { formatArabicDate, formatArabicTime } from "../../lib/date";
 import { printWaybills, waybillFromFollowOrder } from "../../lib/waybillPdf";
 import { rowBadge } from "./meta";
 import { ShippingCell } from "./ShippingCell";
@@ -14,7 +14,7 @@ interface FollowOrderRowProps {
   order: FollowOrder;
   /** المحاسب والإدارة: أزرار الحالة والمرتجع وسعر الشحن. بدونها: عرض فقط */
   canAct: boolean;
-  onStatus: (o: FollowOrder, status: "SHIPPED" | "DELIVERED") => Promise<void>;
+  onStatus: (o: FollowOrder, status: "EXECUTED" | "SHIPPED" | "DELIVERED") => Promise<void>;
   onFlag: (o: FollowOrder, flagged: boolean) => Promise<void>;
   onShipping: (o: FollowOrder, price: number | null) => Promise<boolean>;
   showAgent?: boolean;
@@ -42,7 +42,10 @@ export function FollowOrderRow({ order: o, canAct, onStatus, onFlag, onShipping,
         {o.customerName ? `${o.customerName} — ${o.boxName}` : o.boxName}
       </span>
       {showAgent && <span className="w-28 shrink-0 truncate text-muted">{o.source === "MANUAL" ? `يدوي${o.closerName ? ` — ${o.closerName}` : ""}` : o.agentName}</span>}
-      <span className="w-24 shrink-0 text-xs text-muted">{formatArabicDate(o.date, "d MMM yyyy")}</span>
+      <span className="w-28 shrink-0 text-xs text-muted">
+        {formatArabicDate(o.date, "d MMM yyyy")}
+        {o.exportedAt && <span className="block text-[11px] tabular-nums">{formatArabicTime(o.exportedAt)}</span>}
+      </span>
       <span className="w-24 shrink-0 text-end font-semibold tabular-nums">{o.sellPrice === null ? "—" : fmtMoney(o.sellPrice)}</span>
       {canAct ? (
         <ShippingCell value={o.shippingPrice} disabled={o.cancelled || o.status === "REGISTERED"} onSave={(v) => onShipping(o, v)} />
@@ -53,6 +56,11 @@ export function FollowOrderRow({ order: o, canAct, onStatus, onFlag, onShipping,
       <div className="ms-auto flex flex-wrap items-center gap-1.5">
         {canAct && !locked && (
           <>
+            {o.status !== "EXECUTED" && (
+              <Button size="sm" variant="secondary" icon={<RotateCcw size={13} />} disabled={busy} onClick={() => void act(() => onStatus(o, "EXECUTED"))}>
+                تم التنفيذ
+              </Button>
+            )}
             {o.status !== "SHIPPED" && (
               <Button size="sm" variant="secondary" icon={<Truck size={13} />} disabled={busy} onClick={() => void act(() => onStatus(o, "SHIPPED"))}>
                 شحن

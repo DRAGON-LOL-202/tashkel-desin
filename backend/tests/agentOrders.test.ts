@@ -217,8 +217,28 @@ describe("التصدير وتدفق المخزون", () => {
     const logs = await api(acct).get(`/api/accounting/orders/${so}/log`);
     expect(logs.body.logs.map((l: any) => l.to)).toEqual(expect.arrayContaining(["SHIPPED", "DELIVERED"]));
   });
-  it("المحاسب لا يرسل حالات غير شحن/تسليم", async () => {
-    for (const st of ["REGISTERED", "EXECUTED", "RETURNED"]) expect((await acctStatus(so, st)).status, st).toBe(400);
+  it("المحاسب يعيد الأوردر من شحن/تسليم إلى «تم التنفيذ» دون لمس المخزون ويُرفض المسجّل/المرتجع", async () => {
+    for (const st of ["REGISTERED", "RETURNED"]) expect((await acctStatus(so, st)).status, st).toBe(400);
+    const beforeMv = await movements();
+    const beforeSt = await stock();
+    const revertRes = await acctStatus(so, "EXECUTED");
+    expect(revertRes.status).toBe(200);
+    expect(revertRes.body.order.status).toBe("EXECUTED");
+    expect(revertRes.body.order.shippedAt).toBeNull();
+    expect(revertRes.body.order.deliveredAt).toBeNull();
+    expect(revertRes.body.order.counted).toBe(false);
+    expect(await stock()).toBe(beforeSt);
+    expect(await movements()).toBe(beforeMv);
+    const logs = await api(acct).get(`/api/accounting/orders/${so}/log`);
+    expect(logs.body.logs.map((l: any) => l.to)).toEqual(expect.arrayContaining(["SHIPPED", "DELIVERED", "EXECUTED"]));
+    // التحقق من رفض EXECUTED على أوردر مسجّل لم يُنفَّذ بعد (ثم حذفه كي لا يؤثر على مجاميع الاختبارات التالية)
+    const manualRes = await api(admin).post("/api/sales/orders").send({ date: D, waybill: "TMP-REG-1", closerName: "اختبار", lines: [{ productId: box.id, quantity: 1 }] });
+    expect(manualRes.status).toBe(201);
+    const regSo = manualRes.body.order.id as string;
+    expect((await acctStatus(regSo, "EXECUTED")).status).toBe(409);
+    await api(admin).delete(`/api/sales/orders/${regSo}`);
+    // إعادة الأوردر so لحالة DELIVERED كما تفترض الاختبارات اللاحقة
+    expect((await acctStatus(so, "DELIVERED")).status).toBe(200);
   });
 });
 

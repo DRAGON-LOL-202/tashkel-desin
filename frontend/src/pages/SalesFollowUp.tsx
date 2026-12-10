@@ -13,6 +13,8 @@ import { useToast } from "../components/ui/ToastProvider";
 import { ExportSalesExcelModal } from "../components/agent/ExportSalesExcelModal";
 import { FollowOrdersTable } from "../components/agent/FollowOrdersTable";
 import { SALES_STATUS_META } from "../components/sales/status";
+import { addDaysISO, monthRange, todayISO } from "../lib/date";
+import { exportShippingOrdersExcel } from "../lib/exportShippingExcel";
 import { downloadWaybillsPdf, printWaybills, waybillFromFollowOrder } from "../lib/waybillPdf";
 import { usePermissions } from "../hooks/usePermissions";
 import { useResource } from "../hooks/useResource";
@@ -83,9 +85,17 @@ export default function SalesFollowUpPage() {
   const toggleSelectAll = (checked: boolean) =>
     setSelectedIds(checked ? new Set(orders.data.orders.map((o) => o.id)) : new Set());
 
-  const changeStatus = async (o: FollowOrder, next: "SHIPPED" | "DELIVERED") => {
+  const changeStatus = async (o: FollowOrder, next: "EXECUTED" | "SHIPPED" | "DELIVERED") => {
     const r = await run(() => accountingService.setStatus(o.id, next));
-    if (r.ok) show(next === "SHIPPED" ? `تم شحن ${o.waybill || "الأوردر"}` : `تم تسليم ${o.waybill || "الأوردر"}`);
+    if (r.ok) {
+      const label =
+        next === "EXECUTED"
+          ? `أُعيد ${o.waybill || "الأوردر"} إلى «تم التنفيذ»`
+          : next === "SHIPPED"
+            ? `تم شحن ${o.waybill || "الأوردر"}`
+            : `تم تسليم ${o.waybill || "الأوردر"}`;
+      show(label);
+    }
     await orders.reload();
   };
   const flag = async (o: FollowOrder, flagged: boolean) => {
@@ -150,6 +160,22 @@ export default function SalesFollowUpPage() {
     if (!c) return tab === "" ? orders.data.total : 0;
     return tab === "" ? c.all : c[tab];
   };
+
+  const datePresets = useMemo(() => {
+    const today = todayISO();
+    const [yStr, mStr] = today.split("-");
+    const year = Number(yStr);
+    const month = Number(mStr);
+    const prevMonth = month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
+    const prevRange = monthRange(prevMonth);
+    return [
+      { key: "all", label: "الكل", from: "", to: "" },
+      { key: "today", label: "اليوم", from: today, to: today },
+      { key: "last7", label: "آخر 7 أيام", from: addDaysISO(today, -6), to: today },
+      { key: "last30", label: "آخر 30 يوم", from: addDaysISO(today, -29), to: today },
+      { key: "prevMonth", label: "الشهر السابق", from: prevRange.from, to: prevRange.to },
+    ];
+  }, []);
 
   const hasFilters = Boolean(status || agentId || q || from || to);
   const resetFilters = () => {
@@ -294,9 +320,34 @@ export default function SalesFollowUpPage() {
             </button>
           )}
         </div>
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2.5">
+          <span className="text-xs font-medium text-muted">فترة سريعة:</span>
+          {datePresets.map((p) => {
+            const active = from === p.from && to === p.to;
+            return (
+              <button
+                key={p.key}
+                type="button"
+                onClick={() => {
+                  setFrom(p.from);
+                  setTo(p.to);
+                  setPage(1);
+                  setSelectedIds(new Set());
+                }}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                  active
+                    ? "border-primary-deep bg-primary/15 text-primary-deep"
+                    : "border-border bg-background/60 text-muted hover:border-primary-deep/40 hover:text-text"
+                }`}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
       </Card>
 
-      {/* شريط التحديد المتعدد وتحميل PDF / طباعة المحدد */}
+      {/* شريط التحديد المتعدد وتحميل PDF / طباعة / إكسل الشحن للمحدد */}
       {!orders.loading && orders.data.orders.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-surface px-3.5 py-2.5 text-xs">
           <div className="flex items-center gap-2.5">
@@ -307,11 +358,11 @@ export default function SalesFollowUpPage() {
                 onChange={(e) => toggleSelectAll(e.target.checked)}
                 className="h-4 w-4 cursor-pointer accent-primary-deep"
               />
-              <span>تحديد عدة بوالص للتحميل PDF</span>
+              <span>تحديد عدة أوردرات (PDF / إكسل الشحن)</span>
             </label>
             {selectedOrders.length > 0 && (
               <span className="rounded-full bg-primary/15 px-2.5 py-0.5 font-bold tabular-nums text-primary-deep">
-                تم تحديد {selectedOrders.length} بوليصة
+                تم تحديد {selectedOrders.length} أوردر
               </span>
             )}
           </div>
@@ -323,6 +374,18 @@ export default function SalesFollowUpPage() {
               onClick={() => void handleDownloadPdfList(selectedOrders)}
             >
               {busyPdf ? "جارٍ تجهيز PDF..." : `تحميل المحدد PDF (${selectedOrders.length})`}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<FileSpreadsheet size={14} />}
+              disabled={selectedOrders.length === 0}
+              onClick={() => {
+                exportShippingOrdersExcel(selectedOrders);
+                show(`تم تحميل إكسل الشحن لـ ${selectedOrders.length} أوردر`);
+              }}
+            >
+              إكسل الشحن ({selectedOrders.length})
             </Button>
             <Button
               size="sm"

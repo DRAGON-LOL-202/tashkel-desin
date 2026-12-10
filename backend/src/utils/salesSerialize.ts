@@ -10,7 +10,7 @@ export const salesProductInclude = {
 
 export const salesOrderInclude = {
   createdBy: { select: { id: true, name: true } },
-  agentOrder: { select: { customerName: true, customerPhone: true, customerAddress: true, notes: true } },
+  agentOrder: { select: { customerName: true, customerPhone: true, customerAddress: true, notes: true, exportedAt: true } },
   lines: {
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     include: { components: { include: { item: { select: itemSelect } }, orderBy: { id: "asc" } } },
@@ -217,6 +217,7 @@ export function serializeSalesOrder(o: SalesOrderRow, opts?: { hideMoney?: boole
     createdById: o.createdById,
     createdByName: o.createdBy.name,
     createdAt: o.createdAt.toISOString(),
+    exportedAt: o.agentOrder?.exportedAt ? o.agentOrder.exportedAt.toISOString() : null,
     updatedAt: o.updatedAt.toISOString(),
     lines,
     /** الشركة علّمت الأوردر «مرتجع» ليراجعه الموظف ويسجله (لا أثر على المخزون) */

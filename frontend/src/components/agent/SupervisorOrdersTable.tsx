@@ -3,7 +3,7 @@ import { Ban, CalendarClock, CheckCircle2, Eye, Flag, Pencil, Phone, Send } from
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { fmtMoney } from "../inventory/format";
-import { formatArabicDate } from "../../lib/date";
+import { formatArabicDate, formatArabicTime } from "../../lib/date";
 import { waybillFromAgentOrder } from "../../lib/waybillPdf";
 import { agentOrderBadge } from "./meta";
 import { WaybillPreviewModal } from "./WaybillPreviewModal";
@@ -173,7 +173,12 @@ export function SupervisorOrdersTable({
                   </td>
 
                   <td className="whitespace-nowrap px-4 py-3 align-middle text-xs text-muted">
-                    {formatArabicDate(o.date, "EEEE، d MMMM yyyy")}
+                    <div>{formatArabicDate(o.date, "EEEE، d MMMM yyyy")}</div>
+                    {o.exportedAt && (
+                      <div className="mt-0.5 text-[11px] tabular-nums text-muted/80">
+                        تصدير: {formatArabicDate(o.exportedAt, "d MMM")} — {formatArabicTime(o.exportedAt)}
+                      </div>
+                    )}
                   </td>
 
                   <td className="max-w-[210px] px-4 py-3 align-middle">

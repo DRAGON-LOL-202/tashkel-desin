@@ -314,6 +314,15 @@ export function WaybillPreviewModal({
                     </dt>
                     <dd className="mt-0.5 whitespace-pre-wrap text-text">{followOrder.notes || "—"}</dd>
                   </div>
+                  {followOrder.shippingNotes && (
+                    <div className="sm:col-span-2">
+                      <dt className="flex items-center gap-1 text-xs text-primary-deep">
+                        <StickyNote size={12} />
+                        <span>ملاحظات شحن (لا تظهر في البوليصة)</span>
+                      </dt>
+                      <dd className="mt-0.5 whitespace-pre-wrap text-text">{followOrder.shippingNotes}</dd>
+                    </div>
+                  )}
                 </dl>
               </section>
 
@@ -365,6 +374,7 @@ export function WaybillPreviewModal({
                   <span>الفتاة: <strong className="text-text">{followOrder.source === "MANUAL" ? `يدوي${followOrder.closerName ? ` — ${followOrder.closerName}` : ""}` : followOrder.agentName || "—"}</strong></span>
                   {followOrder.salesPageName && <span>الصفحة: <strong className="text-text">{followOrder.salesPageName}</strong></span>}
                   <span>أُنشئ: {formatArabicDate(followOrder.createdAt, "d MMM yyyy")} {formatArabicTime(followOrder.createdAt)}</span>
+                  {followOrder.exportedAt && <span>صُدّر للإنتاج: {formatArabicDate(followOrder.exportedAt, "d MMM yyyy")} {formatArabicTime(followOrder.exportedAt)}</span>}
                   {followOrder.shippedAt && <span>شُحن: {formatArabicDate(followOrder.shippedAt, "d MMM yyyy")}</span>}
                   {followOrder.deliveredAt && <span>سُلِّم: {formatArabicDate(followOrder.deliveredAt, "d MMM yyyy")}</span>}
                 </div>

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ChevronDown, Eye, Flag, History, Phone, Printer, Trash2 } from "lucide-react";
 import { Badge } from "../ui/Badge";
 import { fmtMoney } from "../inventory/format";
-import { formatArabicDate } from "../../lib/date";
+import { formatArabicDate, formatArabicTime } from "../../lib/date";
 import { waybillFromFollowOrder } from "../../lib/waybillPdf";
 import { SALES_STATUS_META } from "../sales/status";
 import { DepositCell } from "./DepositCell";
@@ -18,7 +18,7 @@ interface FollowOrdersTableProps {
   selectedIds: Set<string>;
   onToggleSelect: (id: string) => void;
   onToggleSelectAll: (checked: boolean) => void;
-  onStatus: (o: FollowOrder, status: "SHIPPED" | "DELIVERED") => Promise<void>;
+  onStatus: (o: FollowOrder, status: "EXECUTED" | "SHIPPED" | "DELIVERED") => Promise<void>;
   onFlag: (o: FollowOrder, flagged: boolean) => Promise<void>;
   onShipping: (o: FollowOrder, price: number | null) => Promise<boolean>;
   onExtraDeposit: (o: FollowOrder, amount: number | null) => Promise<boolean>;
@@ -79,7 +79,7 @@ export function FollowOrdersTable({
               <th className="whitespace-nowrap px-3 py-3">رقم البوليصة</th>
               <th className="whitespace-nowrap px-4 py-3">اسم العميل</th>
               <th className="whitespace-nowrap px-4 py-3">الأوردر والقيمة</th>
-              <th className="whitespace-nowrap px-4 py-3">التاريخ</th>
+              <th className="whitespace-nowrap px-4 py-3">تاريخ التصدير</th>
               <th className="whitespace-nowrap px-4 py-3">الحالة</th>
               <th className="whitespace-nowrap px-4 py-3">الفتاة</th>
               <th className="whitespace-nowrap px-4 py-3">سعر الشحن</th>
@@ -172,9 +172,14 @@ export function FollowOrdersTable({
                     </p>
                   </td>
 
-                  {/* التاريخ */}
+                  {/* تاريخ وساعة التصدير */}
                   <td className="whitespace-nowrap px-4 py-3 align-middle text-xs text-muted">
-                    {formatArabicDate(o.date, "EEEE، d MMMM yyyy")}
+                    <div>{formatArabicDate(o.date, "EEEE، d MMMM yyyy")}</div>
+                    {(o.exportedAt || o.createdAt) && (
+                      <div className="mt-0.5 text-[11px] tabular-nums text-muted/80">
+                        الساعة {formatArabicTime(o.exportedAt ?? o.createdAt)}
+                      </div>
+                    )}
                   </td>
 
                   {/* الحالة (قائمة منسدلة) */}
@@ -188,7 +193,7 @@ export function FollowOrdersTable({
                             value={o.status}
                             onChange={(e) => {
                               const next = e.target.value;
-                              if ((next === "SHIPPED" || next === "DELIVERED") && next !== o.status) {
+                              if ((next === "EXECUTED" || next === "SHIPPED" || next === "DELIVERED") && next !== o.status) {
                                 void runRow(o.id, () => onStatus(o, next));
                               }
                             }}
@@ -199,11 +204,9 @@ export function FollowOrdersTable({
                             }}
                             className="h-8 cursor-pointer appearance-none rounded-full border pl-7 pr-3 text-xs font-semibold outline-none transition-opacity focus:ring-2 focus:ring-primary-dark disabled:cursor-not-allowed disabled:opacity-60"
                           >
-                            {o.status === "EXECUTED" && (
-                              <option value="EXECUTED" disabled className="bg-surface text-muted">
-                                تم التنفيذ
-                              </option>
-                            )}
+                            <option value="EXECUTED" className="bg-surface text-text">
+                              تم التنفيذ
+                            </option>
                             <option value="SHIPPED" className="bg-surface text-text">
                               شحن
                             </option>

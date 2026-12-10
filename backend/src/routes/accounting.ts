@@ -10,7 +10,7 @@ import { itemSelect, orderSellCents, customComponentsCents } from "../utils/sale
 import { accountantStatusSchema, extraDepositSchema, returnFlagSchema, shippingPriceSchema } from "../validators/agent.js";
 
 // متابعة أوردرات المبيعات + حسابات الفتيات. للمحاسب (SALES_ACCOUNTANT) والإدارة.
-// المحاسب هنا لا يعدّل محتوى الأوردر ولا ينفّذ مرتجعاً مخزنياً ولا يخصم مخزوناً: يغيّر الحالة (شحن/تسليم) وعلامة المرتجع وسعر الشحن فقط.
+// المحاسب هنا لا يعدّل محتوى الأوردر ولا ينفّذ مرتجعاً مخزنياً ولا يخصم مخزوناً: يغيّر الحالة (تم التنفيذ/شحن/تسليم) وعلامة المرتجع وسعر الشحن فقط.
 export const accountingRouter = Router();
 accountingRouter.use(requireAuth, requireRole("ADMIN", "MANAGER", "SALES_ACCOUNTANT"));
 
@@ -346,7 +346,7 @@ accountingRouter.patch(
     const orderId = idOf(req.params.id);
     const updated = await prisma().$transaction(async (tx) => {
       const o = await lockAgentOrder(tx, orderId);
-      // الشحن/التسليم بعد «تم التنفيذ» فقط (الخصم تم بالفعل). لا خصم ولا إرجاع هنا إطلاقاً.
+      // التغيير بعد «تم التنفيذ» فقط (الخصم تم بالفعل). يمكن إعادة الأوردر من شحن/تسليم إلى «تم التنفيذ» عند الخطأ؛ لا خصم ولا إرجاع هنا إطلاقاً.
       if (!o.stockDeducted || !["EXECUTED", "SHIPPED", "DELIVERED"].includes(o.status)) {
         throw conflict("لا يمكن تغيير الحالة قبل «تم التنفيذ» أو بعد المرتجع");
       }
@@ -355,7 +355,15 @@ accountingRouter.patch(
         where: { id: o.id },
         data: {
           status,
-          ...(status === "SHIPPED" ? { shippedAt: o.shippedAt ?? new Date(), deliveredAt: null } : { deliveredAt: new Date(), shippedAt: o.shippedAt ?? new Date() }),
+          ...(status === "EXECUTED"
+            ? {
+                shippedAt: null,
+                deliveredAt: null,
+                ...(o.source === "AGENT" && o.sentToAccountantAt === null ? { sentToAccountantAt: new Date() } : {}),
+              }
+            : status === "SHIPPED"
+              ? { shippedAt: o.shippedAt ?? new Date(), deliveredAt: null }
+              : { deliveredAt: new Date(), shippedAt: o.shippedAt ?? new Date() }),
         },
       });
       await tx.salesOrderStatusLog.create({ data: { orderId: o.id, event: "STATUS", fromValue: o.status, toValue: status, byId: req.user!.id } });

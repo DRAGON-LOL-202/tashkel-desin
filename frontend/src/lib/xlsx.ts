@@ -27,7 +27,10 @@ export type CellStyle =
   | "salesStatusShipped"
   | "salesStatusExecuted"
   | "salesStatusRegistered"
-  | "salesStatusCancelled";
+  | "salesStatusCancelled"
+  | "shippingHeaderReq"
+  | "shippingHeaderOpt"
+  | "shippingCell";
 
 export interface XlsxCell {
   v: string | number | null;
@@ -48,6 +51,8 @@ export interface XlsxSheet {
   autoFilter?: string;
   /** نطاقات مدموجة (مثل A1:G1) */
   merges?: string[];
+  /** أعمدة مخفية (مفهرسة بدءاً من 1) */
+  hiddenCols?: number[];
   /** ارتفاع صفوف محددة (مفهرسة بدءاً من 1) بالنقاط */
   rowHeights?: Record<number, number>;
 }
@@ -79,6 +84,9 @@ const STYLE_INDEX: Record<CellStyle | "default", number> = {
   salesStatusExecuted: 22,
   salesStatusRegistered: 23,
   salesStatusCancelled: 24,
+  shippingHeaderReq: 25,
+  shippingHeaderOpt: 26,
+  shippingCell: 27,
 };
 
 const MAX_CELL_CHARS = 32000; // حد Excel 32767 حرفاً للخلية
@@ -138,8 +146,9 @@ function sheetXml(sheet: XlsxSheet): string {
   const freeze = sheet.freezeRows ?? 0;
   const pane = freeze > 0 ? `<pane ySplit="${freeze}" topLeftCell="A${freeze + 1}" activePane="bottomLeft" state="frozen"/>` : "";
   const view = `<sheetViews><sheetView workbookViewId="0"${sheet.rtl ? ' rightToLeft="1"' : ""}>${pane}</sheetView></sheetViews>`;
+  const hiddenSet = new Set(sheet.hiddenCols ?? []);
   const cols = sheet.widths?.length
-    ? `<cols>${sheet.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>`
+    ? `<cols>${sheet.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"${hiddenSet.has(i + 1) ? ' hidden="1"' : ""}/>`).join("")}</cols>`
     : "";
   const rows = sheet.rows
     .map((row, r) => {
@@ -177,7 +186,7 @@ const STYLES_XML =
   `<font><b/><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/><family val="2"/></font>` + // 6 خلايا المبيعات أسود عريض
   `<font><b/><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/><family val="2"/></font>` + // 7 بوليصة أحمر عريض
   `</fonts>` +
-  `<fills count="13">` +
+  `<fills count="14">` +
   `<fill><patternFill patternType="none"/></fill>` +
   `<fill><patternFill patternType="gray125"/></fill>` +
   `<fill><patternFill patternType="solid"><fgColor rgb="FF148D72"/><bgColor indexed="64"/></patternFill></fill>` + // 2 أخضر
@@ -191,6 +200,7 @@ const STYLES_XML =
   `<fill><patternFill patternType="solid"><fgColor rgb="FF00B0F0"/><bgColor indexed="64"/></patternFill></fill>` + // 10 أزرق سماوي تم التنفيذ
   `<fill><patternFill patternType="solid"><fgColor rgb="FFD9E1F2"/><bgColor indexed="64"/></patternFill></fill>` + // 11 رمادي مزرق مسجل
   `<fill><patternFill patternType="solid"><fgColor rgb="FF7F7F7F"/><bgColor indexed="64"/></patternFill></fill>` + // 12 رمادي ملغي
+  `<fill><patternFill patternType="solid"><fgColor rgb="FF000000"/><bgColor indexed="64"/></patternFill></fill>` + // 13 أسود رأس الشحن
   `</fills>` +
   `<borders count="3">` +
   `<border><left/><right/><top/><bottom/><diagonal/></border>` +
@@ -204,7 +214,7 @@ const STYLES_XML =
   `</border>` +
   `</borders>` +
   `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-  `<cellXfs count="25">` +
+  `<cellXfs count="28">` +
   `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` + // 0 default
   `<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 1 title
   `<xf numFmtId="0" fontId="1" fillId="2" borderId="${BORDER}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` + // 2 header
@@ -230,6 +240,9 @@ const STYLES_XML =
   `<xf numFmtId="0" fontId="1" fillId="10" borderId="${SALES_BORDER}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 22 salesStatusExecuted
   `<xf numFmtId="0" fontId="6" fillId="11" borderId="${SALES_BORDER}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 23 salesStatusRegistered
   `<xf numFmtId="0" fontId="1" fillId="12" borderId="${SALES_BORDER}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 24 salesStatusCancelled
+  `<xf numFmtId="0" fontId="1" fillId="5" borderId="${SALES_BORDER}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` + // 25 shippingHeaderReq
+  `<xf numFmtId="0" fontId="1" fillId="13" borderId="${SALES_BORDER}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` + // 26 shippingHeaderOpt
+  `<xf numFmtId="0" fontId="0" fillId="0" borderId="${SALES_BORDER}" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` + // 27 shippingCell
   `</cellXfs>` +
   `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
   `</styleSheet>`;

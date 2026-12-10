@@ -90,6 +90,7 @@ export interface SalesOrder {
   createdById: string;
   createdByName: string;
   createdAt: string;
+  exportedAt?: string | null;
   updatedAt: string;
   lines: SalesOrderLine[];
   costTotal?: number;

@@ -200,7 +200,7 @@ export const setPrefixSchema = z.object({
   startSeq: z.number({ message: "رقم البدء يجب أن يكون رقماً" }).int("رقم البدء يجب أن يكون عدداً صحيحاً").min(1, "رقم البدء لا يقل عن 1").max(9_999_999, "رقم البدء كبير جداً").optional(),
 });
 
-export const accountantStatusSchema = z.object({ status: z.enum(["SHIPPED", "DELIVERED"], { message: "الحالة المسموحة: شحن أو تم التسليم" }) });
+export const accountantStatusSchema = z.object({ status: z.enum(["EXECUTED", "SHIPPED", "DELIVERED"], { message: "الحالة المسموحة: تم التنفيذ أو شحن أو تم التسليم" }) });
 export const returnFlagSchema = z.object({ flagged: z.boolean({ message: "قيمة غير صالحة" }) });
 export const shippingPriceSchema = z.object({ shippingPrice: money.nullable() });
 export const extraDepositSchema = z.object({ extraDeposit: money.nullable() });
