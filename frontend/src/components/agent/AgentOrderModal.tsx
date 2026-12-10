@@ -6,6 +6,14 @@ import { FieldWrap, Input, Select, Textarea } from "../ui/Field";
 import { fmtMoney, fmtQty } from "../inventory/format";
 import { calcAdjustedBoxPrice } from "../../lib/boxPricing";
 import {
+  SHIPPING_ZONES,
+  areasForGovernorate,
+  composeFullAddress,
+  defaultAreaForGovernorate,
+  detectGovernorateAndArea,
+  stripAddressPrefix,
+} from "../../lib/egyptShippingZones";
+import {
   clearOrderDraft,
   hasMeaningfulDraftData,
   saveOrderDraft,
@@ -199,6 +207,17 @@ export function AgentOrderModal({
   const targetId = editing?.id ?? "new";
   const matchingDraft = initialDraft && initialDraft.targetId === targetId && hasMeaningfulDraftData(initialDraft) ? initialDraft : null;
   const [editingPhone1, editingPhone2] = splitPhones(editing?.customerPhone ?? "");
+  const detectedEditingZone = editing
+    ? detectGovernorateAndArea(editing.customerAddress ?? "")
+    : { governorate: "", area: "" };
+  const initialEditingGov = editing?.customerGovernorate?.trim() || detectedEditingZone.governorate;
+  const initialEditingArea =
+    editing?.customerArea?.trim() ||
+    (initialEditingGov === detectedEditingZone.governorate ? detectedEditingZone.area : "") ||
+    (initialEditingGov ? defaultAreaForGovernorate(initialEditingGov) : "");
+  const initialEditingDetails = editing
+    ? stripAddressPrefix(editing.customerAddress ?? "", initialEditingGov, initialEditingArea)
+    : "";
 
   const [date, setDate] = useState(() => matchingDraft?.date || editing?.date || todayISO());
   const [salesPageId, setSalesPageId] = useState(() => matchingDraft?.salesPageId ?? editing?.salesPageId ?? "");
@@ -208,7 +227,15 @@ export function AgentOrderModal({
   const [showSecondPhone, setShowSecondPhone] = useState(
     () => (matchingDraft?.customerPhone2 ?? editingPhone2).trim() !== ""
   );
-  const [customerAddress, setCustomerAddress] = useState(() => matchingDraft?.customerAddress ?? editing?.customerAddress ?? "");
+  const [customerGovernorate, setCustomerGovernorate] = useState(
+    () => matchingDraft?.customerGovernorate ?? initialEditingGov
+  );
+  const [customerArea, setCustomerArea] = useState(
+    () => matchingDraft?.customerArea ?? initialEditingArea
+  );
+  const [customerAddress, setCustomerAddress] = useState(
+    () => matchingDraft?.customerAddress ?? initialEditingDetails
+  );
   const [shippingPrice, setShippingPrice] = useState(
     () => matchingDraft?.shippingPrice ?? (editing?.shippingPrice != null ? String(editing.shippingPrice) : "")
   );
@@ -238,6 +265,8 @@ export function AgentOrderModal({
       customerName,
       customerPhone,
       customerPhone2,
+      customerGovernorate,
+      customerArea,
       customerAddress,
       shippingPrice,
       deposit,
@@ -252,7 +281,7 @@ export function AgentOrderModal({
       })),
       updatedAt: 0,
     }),
-    [targetId, editing?.waybill, date, salesPageId, customerName, customerPhone, customerPhone2, customerAddress, shippingPrice, deposit, notes, shippingNotes, lines]
+    [targetId, editing?.waybill, date, salesPageId, customerName, customerPhone, customerPhone2, customerGovernorate, customerArea, customerAddress, shippingPrice, deposit, notes, shippingNotes, lines]
   );
 
   useEffect(() => {
@@ -413,13 +442,18 @@ export function AgentOrderModal({
 
   const resetToFresh = () => {
     const [p1, p2] = splitPhones(editing?.customerPhone ?? "");
+    const det = editing ? detectGovernorateAndArea(editing.customerAddress ?? "") : { governorate: "", area: "" };
+    const gov = editing?.customerGovernorate?.trim() || det.governorate;
+    const area = editing?.customerArea?.trim() || (gov === det.governorate ? det.area : "") || (gov ? defaultAreaForGovernorate(gov) : "");
     setDate(editing?.date ?? todayISO());
     setSalesPageId(editing?.salesPageId ?? "");
     setCustomerName(editing?.customerName ?? "");
     setCustomerPhone(p1);
     setCustomerPhone2(p2);
     setShowSecondPhone(p2 !== "");
-    setCustomerAddress(editing?.customerAddress ?? "");
+    setCustomerGovernorate(gov);
+    setCustomerArea(area);
+    setCustomerAddress(editing ? stripAddressPrefix(editing.customerAddress ?? "", gov, area) : "");
     setShippingPrice(editing?.shippingPrice != null ? String(editing.shippingPrice) : "");
     setDeposit(editing?.deposit && editing.deposit > 0 ? String(editing.deposit) : "");
     setNotes(editing?.notes ?? "");
@@ -453,6 +487,7 @@ export function AgentOrderModal({
   const submit = async () => {
     if (!salesPageId) return setError("اختر اسم الصفحة (إجباري)");
     if (!customerName.trim()) return setError("اسم العميل مطلوب");
+    if (!customerPhone.trim()) return setError("رقم الهاتف مطلوب (إجباري)");
     const filled = lines.filter((l) => l.productId !== "");
     if (filled.length === 0) return setError("اختر بوكساً واحداً على الأقل");
 
@@ -513,7 +548,9 @@ export function AgentOrderModal({
         salesPageId,
         customerName: customerName.trim(),
         customerPhone: combinePhones(customerPhone, showSecondPhone ? customerPhone2 : ""),
-        customerAddress: customerAddress.trim(),
+        customerGovernorate: customerGovernorate.trim(),
+        customerArea: customerArea.trim(),
+        customerAddress: composeFullAddress(customerGovernorate, customerArea, customerAddress),
         notes: notes.trim(),
         shippingNotes: shippingNotes.trim(),
         ...(parsedShipping !== undefined ? { shippingPrice: parsedShipping } : {}),
@@ -587,7 +624,7 @@ export function AgentOrderModal({
           <Input id="ao-name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={120} placeholder="اسم العميل ثلاثي" />
         </FieldWrap>
         <div>
-          <FieldWrap label="تليفون (11 رقماً)" htmlFor="ao-phone">
+          <FieldWrap label="تليفون (11 رقماً) *" htmlFor="ao-phone">
             <Input
               id="ao-phone"
               dir="ltr"
@@ -596,6 +633,7 @@ export function AgentOrderModal({
               onChange={(e) => setCustomerPhone(e.target.value)}
               maxLength={30}
               placeholder="01012345678"
+              required
               className={phone1Check.status === "short" || phone1Check.status === "long" ? "!border-operational" : ""}
             />
             <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -612,7 +650,7 @@ export function AgentOrderModal({
                   تحذير: رقم الهاتف أكثر من 11 رقماً ({phone1Check.digits}/11)
                 </span>
               ) : (
-                <span className="text-muted">أدخل رقم هاتف من 11 رقماً</span>
+                <span className="text-muted">مطلوب: أدخل رقم هاتف من 11 رقماً</span>
               )}
               {!showSecondPhone && (
                 <button
@@ -667,9 +705,52 @@ export function AgentOrderModal({
             </FieldWrap>
           )}
         </div>
-        <FieldWrap label="العنوان" htmlFor="ao-address">
-          <Input id="ao-address" value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} maxLength={300} placeholder="المحافظة / المركز / العنوان" />
-        </FieldWrap>
+        <div className="sm:col-span-2 grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+          <FieldWrap label="المحافظة" htmlFor="ao-governorate">
+            <Select
+              id="ao-governorate"
+              value={customerGovernorate}
+              onChange={(e) => {
+                const nextGov = e.target.value;
+                setCustomerGovernorate(nextGov);
+                setCustomerArea(nextGov ? defaultAreaForGovernorate(nextGov) : "");
+              }}
+            >
+              <option value="">اختر المحافظة…</option>
+              {SHIPPING_ZONES.map((z) => (
+                <option key={z.governorate} value={z.governorate}>
+                  {z.governorate}
+                </option>
+              ))}
+            </Select>
+          </FieldWrap>
+          <FieldWrap label="اسم المنطقة" htmlFor="ao-area">
+            <Select
+              id="ao-area"
+              value={customerArea}
+              onChange={(e) => setCustomerArea(e.target.value)}
+              disabled={!customerGovernorate}
+            >
+              <option value="">{customerGovernorate ? "اختر اسم المنطقة…" : "اختر المحافظة أولاً"}</option>
+              {areasForGovernorate(customerGovernorate).map((ar) => (
+                <option key={ar} value={ar}>
+                  {ar}
+                </option>
+              ))}
+            </Select>
+          </FieldWrap>
+          <div className="sm:col-span-2">
+            <FieldWrap label="تفاصيل العنوان" htmlFor="ao-address">
+              <Input
+                id="ao-address"
+                value={customerAddress}
+                onChange={(e) => setCustomerAddress(e.target.value)}
+                maxLength={250}
+                placeholder="الشارع / العمارة / علامة مميزة"
+              />
+            </FieldWrap>
+          </div>
+        </div>
       </div>
 
       {/* الأصناف / البوكسات */}

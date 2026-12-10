@@ -27,6 +27,8 @@ export interface StoredOrderDraft {
   customerName: string;
   customerPhone: string;
   customerPhone2: string;
+  customerGovernorate: string;
+  customerArea: string;
   customerAddress: string;
   shippingPrice: string;
   deposit: string;
@@ -47,6 +49,8 @@ export function hasMeaningfulDraftData(d: StoredOrderDraft | null | undefined): 
     d.customerName.trim() !== "" ||
     d.customerPhone.trim() !== "" ||
     (d.customerPhone2 ?? "").trim() !== "" ||
+    (d.customerGovernorate ?? "").trim() !== "" ||
+    (d.customerArea ?? "").trim() !== "" ||
     d.customerAddress.trim() !== "" ||
     d.shippingPrice.trim() !== "" ||
     d.deposit.trim() !== "" ||
@@ -82,6 +86,8 @@ export function loadOrderDraft(key: string | undefined): StoredOrderDraft | null
       customerName: typeof parsed.customerName === "string" ? parsed.customerName : "",
       customerPhone: typeof parsed.customerPhone === "string" ? parsed.customerPhone : "",
       customerPhone2: typeof parsed.customerPhone2 === "string" ? parsed.customerPhone2 : "",
+      customerGovernorate: typeof parsed.customerGovernorate === "string" ? parsed.customerGovernorate : "",
+      customerArea: typeof parsed.customerArea === "string" ? parsed.customerArea : "",
       customerAddress: typeof parsed.customerAddress === "string" ? parsed.customerAddress : "",
       shippingPrice: typeof parsed.shippingPrice === "string" ? parsed.shippingPrice : "",
       deposit: typeof parsed.deposit === "string" ? parsed.deposit : "",

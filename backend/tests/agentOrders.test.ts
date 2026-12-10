@@ -59,7 +59,7 @@ beforeAll(async () => {
 
 describe("الترقيم وحسابات الفتيات", () => {
   it("بلا Prefix لا يمكن إنشاء أوردر، والإدارة وحدها تحدد Prefix", async () => {
-    const r = await api(ag1).post("/api/agent/orders").send({ date: D, customerName: "x", lines: [{ productId: box.id, quantity: 1 }] });
+    const r = await api(ag1).post("/api/agent/orders").send({ date: D, customerName: "x", customerPhone: "01012345678", lines: [{ productId: box.id, quantity: 1 }] });
     expect(r.status).toBe(400);
     expect((await api(ag1).put(`/api/sales-agents/${ag1Id}/prefix`).send({ prefix: 500 })).status).toBe(403);
     expect((await api(acct).put(`/api/sales-agents/${ag1Id}/prefix`).send({ prefix: 500 })).status).toBe(403);
@@ -99,7 +99,7 @@ describe("الترقيم وحسابات الفتيات", () => {
   it("تجاوز نطاق الفتاة (قبل Prefix التالي) مرفوض ولا يلمس فتاة أخرى", async () => {
     await api(admin).put(`/api/sales-agents/${(await makeUser("agent_three", "SALES_AGENT")).id}/prefix`).send({ prefix: 501 });
     await prisma().salesAgentProfile.update({ where: { userId: ag1Id }, data: { nextSeq: 1000 } });
-    const r = await api(ag1).post("/api/agent/orders").send({ date: D, customerName: "x", lines: [{ productId: box.id, quantity: 1 }] });
+    const r = await api(ag1).post("/api/agent/orders").send({ date: D, customerName: "x", customerPhone: "01012345678", lines: [{ productId: box.id, quantity: 1 }] });
     expect(r.status).toBe(409);
     await prisma().salesAgentProfile.update({ where: { userId: ag1Id }, data: { nextSeq: 10 } });
   });
@@ -108,6 +108,16 @@ describe("الترقيم وحسابات الفتيات", () => {
     expect((await api(admin).put(`/api/sales-agents/${ag1Id}/prefix`).send({ prefix: 700 })).status).toBe(409); // حجزت أرقاماً
     const u = await makeUser("agent_four", "SALES_AGENT");
     expect((await api(admin).put(`/api/sales-agents/${u.id}/prefix`).send({ prefix: 502 })).status).toBe(200);
+  });
+
+  it("رقم الهاتف إجباري عند إنشاء الأوردر وتعديله", async () => {
+    const missing = await api(ag1).post("/api/agent/orders").send({ date: D, customerName: "عميلة", lines: [{ productId: box.id, quantity: 1 }] });
+    expect(missing.status).toBe(400);
+    const blank = await api(ag1).post("/api/agent/orders").send({ date: D, customerName: "عميلة", customerPhone: "   ", lines: [{ productId: box.id, quantity: 1 }] });
+    expect(blank.status).toBe(400);
+    const created = await mk(ag1);
+    expect((await api(ag1).patch(`/api/agent/orders/${created.id}`).send({ customerPhone: "" })).status).toBe(400);
+    expect((await api(ag1).patch(`/api/agent/orders/${created.id}`).send({ customerPhone: "   " })).status).toBe(400);
   });
 });
 
@@ -382,7 +392,7 @@ describe("سعر البيع محسوب تلقائياً من مكونات الأ
     const it = (await api(admin).post("/api/inventory").send({ unit: "قطعة", categoryId: cat, name: "صنف سعر آلي", initialQuantity: 50, unitPrice: 5, sellPrice: 50 })).body.item;
     const bx = (await api(admin).post("/api/sales/products").send({ name: "بوكس آلي", components: [{ itemId: it.id, quantity: 2 }] })).body.product;
     // سعر مُرسَل من الفتاة يُتجاهل: 2 × 50 = 100
-    const r = await api(ag1).post("/api/agent/orders").send({ date: D, customerName: "عميلة", sellPrice: 9999, lines: [{ productId: bx.id, quantity: 1 }] });
+    const r = await api(ag1).post("/api/agent/orders").send({ date: D, customerName: "عميلة", customerPhone: "01012345678", sellPrice: 9999, lines: [{ productId: bx.id, quantity: 1 }] });
     expect(r.status).toBe(201);
     expect(r.body.order.sellPrice).toBe(100);
     const id = r.body.order.id as string;
@@ -414,7 +424,7 @@ describe("تعديل محتويات البوكس داخل أوردر الفتا�
   let strap: { id: string };
   let retired: { id: string };
   const lineBody = (components?: { itemId: string; quantity: number }[], quantity = 1) => ({ productId: box.id, quantity, ...(components ? { components } : {}) });
-  const create = (token: string, lines: unknown[]) => api(token).post("/api/agent/orders").send({ date: D, customerName: "عميلة", lines });
+  const create = (token: string, lines: unknown[]) => api(token).post("/api/agent/orders").send({ date: D, customerName: "عميلة", customerPhone: "01012345678", lines });
   const sellOf = async (id: string) => Number((await prisma().agentOrder.findUniqueOrThrow({ where: { id } })).sellPrice);
 
   beforeAll(async () => {
@@ -726,6 +736,7 @@ describe("سعر كل بوكس من الفتاة + مصاريف الشحن + ا�
     const o1 = await api(agTok).post("/api/agent/orders").send({
       date: D3,
       customerName: "نور الهدى",
+      customerPhone: "01012345678",
       lines: [{ productId: fixedBox.id, quantity: 1 }],
     });
     expect(o1.status).toBe(201);
@@ -736,6 +747,7 @@ describe("سعر كل بوكس من الفتاة + مصاريف الشحن + ا�
     const spoofed = await api(agTok).post("/api/agent/orders").send({
       date: D3,
       customerName: "محاولة تعديل يدوي",
+      customerPhone: "01012345678",
       lines: [{ productId: fixedBox.id, quantity: 1, boxPrice: 1 }],
     });
     expect(spoofed.status).toBe(201);
@@ -778,6 +790,7 @@ describe("سعر كل بوكس من الفتاة + مصاريف الشحن + ا�
     const clamped = await api(agTok).post("/api/agent/orders").send({
       date: D3,
       customerName: "سقف الصفر",
+      customerPhone: "01012345678",
       lines: [{ productId: cheapFixed.id, quantity: 1, components: [{ itemId: iRose.id, quantity: 1 }] }],
     });
     expect(clamped.status).toBe(201);
@@ -859,6 +872,7 @@ describe("صفحات البيع (مصدر الأوردر) وحسابات كل ص
     const missingPage = await api(agTok).post("/api/agent/orders").send({
       date: D4,
       customerName: "بدون صفحة",
+      customerPhone: "01012345678",
       lines: [{ productId: box.id, quantity: 1 }],
     });
     expect(missingPage.status).toBe(400);
@@ -866,6 +880,7 @@ describe("صفحات البيع (مصدر الأوردر) وحسابات كل ص
     const invalidPage = await api(agTok).post("/api/agent/orders").send({
       date: D4,
       customerName: "صفحة غير موجودة",
+      customerPhone: "01012345678",
       salesPageId: "not_existing_page",
       lines: [{ productId: box.id, quantity: 1 }],
     });
@@ -879,6 +894,7 @@ describe("صفحات البيع (مصدر الأوردر) وحسابات كل ص
         await api(agTok).post("/api/agent/orders").send({
           date: D4,
           customerName: "صفحة معطلة",
+          customerPhone: "01012345678",
           salesPageId: pDisabled.id,
           lines: [{ productId: box.id, quantity: 1 }],
         })
@@ -907,6 +923,7 @@ describe("صفحات البيع (مصدر الأوردر) وحسابات كل ص
       date: D4,
       salesPageId: pageA.id,
       customerName: "مسودة صفحة 1",
+      customerPhone: "01012345678",
       lines: [{ productId: box500.id, quantity: 1 }],
     });
     expect(draftA.status).toBe(201);
@@ -919,6 +936,7 @@ describe("صفحات البيع (مصدر الأوردر) وحسابات كل ص
       date: D4,
       salesPageId: pageA.id,
       customerName: "عميل صفحة 1",
+      customerPhone: "01012345678",
       shippingPrice: 50,
       lines: [{ productId: box500.id, quantity: 1 }],
     });
@@ -926,6 +944,7 @@ describe("صفحات البيع (مصدر الأوردر) وحسابات كل ص
       date: D4,
       salesPageId: pageB.id,
       customerName: "عميل صفحة 2",
+      customerPhone: "01012345678",
       shippingPrice: 80,
       lines: [{ productId: box400.id, quantity: 1 }],
     });
@@ -1280,6 +1299,7 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     const badCreate = await api(ag1).post("/api/agent/orders").send({
       date: "2026-12-13",
       customerName: "عميلة خام",
+      customerPhone: "01012345678",
       salesPageId: activePageId,
       lines: [{ productId: box.id, quantity: 1, components: [{ itemId: watch.id, quantity: 1 }, { itemId: mat1.id, quantity: 1 }] }],
     });
@@ -1288,6 +1308,7 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     const badUnassigned = await api(ag1).post("/api/agent/orders").send({
       date: "2026-12-13",
       customerName: "عميلة غير مصنف",
+      customerPhone: "01012345678",
       salesPageId: activePageId,
       lines: [{ productId: box.id, quantity: 1, components: [{ itemId: watch.id, quantity: 1 }, { itemId: unItem.id, quantity: 1 }] }],
     });
@@ -1305,6 +1326,7 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     const okMixed = await api(ag1).post("/api/agent/orders").send({
       date: "2026-12-13",
       customerName: "عميلة مختلط",
+      customerPhone: "01012345678",
       salesPageId: activePageId,
       lines: [{ productId: mixedBoxId, quantity: 1, components: [{ itemId: mat1.id, quantity: 1 }, { itemId: watch.id, quantity: 1 }] }],
     });
@@ -1324,6 +1346,7 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     const noDepRes = await api(ag1).post("/api/agent/orders").send({
       date: D_DEP,
       customerName: "عميلة بدون عربون",
+      customerPhone: "01012345678",
       salesPageId: activePageId,
       shippingPrice: 50,
       lines: [{ productId: box.id, quantity: 1 }],
@@ -1334,6 +1357,7 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     const withDepRes = await api(ag1).post("/api/agent/orders").send({
       date: D_DEP,
       customerName: "عميلة بعربون",
+      customerPhone: "01012345678",
       salesPageId: activePageId,
       shippingPrice: 50,
       deposit: 150,
@@ -1471,6 +1495,9 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
       date: D_EX1,
       customerName: "أوردر منفذ",
       customerPhone: "01011223344 / 01122334455",
+      customerAddress: "بورسعيد - الشرق - شارع الجمهورية",
+      customerGovernorate: "بورسعيد",
+      customerArea: "الشرق",
       notes: "ملاحظة بوليصة",
       shippingNotes: "تواصل قبل الوصول بساعة",
       salesPageId: activePageId,
@@ -1543,13 +1570,23 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     const retOnlyRes = await api(acct).get(`/api/accounting/orders/export?mode=day&date=${D_EX1}&status=RETURNED`);
     expect((retOnlyRes.body.orders as { customerName: string }[]).map((o) => o.customerName)).toEqual(["أوردر مرتجع"]);
 
-    const execRow = (dayRes.body.orders as { customerName: string; shippingNotes?: string; remainingTotal: number; totalDeposit: number; totalQuantity: number }[])
+    const execRow = (dayRes.body.orders as {
+      customerName: string;
+      customerGovernorate?: string;
+      customerArea?: string;
+      shippingNotes?: string;
+      remainingTotal: number;
+      totalDeposit: number;
+      totalQuantity: number;
+    }[])
       .find((o) => o.customerName === "أوردر منفذ")!;
     // 180 + 70 - (50 + 20) = 180
     expect(execRow.totalDeposit).toBe(70);
     expect(execRow.remainingTotal).toBe(180);
     expect(execRow.totalQuantity).toBe(1);
     expect(execRow.shippingNotes).toBe("تواصل قبل الوصول بساعة");
+    expect(execRow.customerGovernorate).toBe("بورسعيد");
+    expect(execRow.customerArea).toBe("الشرق");
     expect(execRow).not.toHaveProperty("costTotal");
 
     // شهر كامل 2027-02: يضم اليومين معاً ويستبعد المسودة
@@ -1638,6 +1675,7 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     const preOrderRes = await api(ag1).post("/api/agent/orders").send({
       date: "2028-03-10",
       customerName: "عميلة حجز مسبق",
+      customerPhone: "01012345678",
       salesPageId: activePageId,
       lines: [{ productId: box.id, quantity: 1, components: [{ itemId: watch.id, quantity: 1 }, { itemId: zeroItem.id, quantity: 1 }] }],
     });
@@ -1844,6 +1882,7 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
         await api(ag1).post("/api/agent/orders").send({
           date: D_EXTRA,
           customerName: "عميل خطأ",
+          customerPhone: "01012345678",
           salesPageId: activePageId,
           lines: [{ productId: fixedBoxId, quantity: 1, components: [{ itemId: null, quantity: 1 }] }],
         })
@@ -1854,6 +1893,7 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
         await api(ag1).post("/api/agent/orders").send({
           date: D_EXTRA,
           customerName: "عميل خطأ 2",
+          customerPhone: "01012345678",
           salesPageId: activePageId,
           lines: [{ productId: fixedBoxId, quantity: 1, components: [{ itemId: watch.id, customName: "تضارب", quantity: 1 }] }],
         })

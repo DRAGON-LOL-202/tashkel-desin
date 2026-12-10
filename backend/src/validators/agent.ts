@@ -122,8 +122,10 @@ const lines = z
 
 const customer = {
   customerName: z.string().trim().min(1, "اسم العميل مطلوب").max(120, "اسم العميل طويل جداً"),
-  customerPhone: z.string().trim().max(60, "رقم الهاتف طويل جداً"),
+  customerPhone: z.string().trim().min(1, "رقم الهاتف مطلوب").max(60, "رقم الهاتف طويل جداً"),
   customerAddress: z.string().trim().max(300, "العنوان طويل جداً"),
+  customerGovernorate: z.string().trim().max(80, "اسم المحافظة طويل جداً"),
+  customerArea: z.string().trim().max(120, "اسم المنطقة طويل جداً"),
   notes: z.string().trim().max(1000, "الملاحظات طويلة جداً"),
   shippingNotes: z.string().trim().max(1000, "ملاحظات الشحن طويلة جداً"),
 };
@@ -131,8 +133,10 @@ const customer = {
 export const createAgentOrderSchema = z.object({
   date: isoDate,
   customerName: customer.customerName,
-  customerPhone: customer.customerPhone.default(""),
+  customerPhone: customer.customerPhone,
   customerAddress: customer.customerAddress.default(""),
+  customerGovernorate: customer.customerGovernorate.default(""),
+  customerArea: customer.customerArea.default(""),
   notes: customer.notes.default(""),
   shippingNotes: customer.shippingNotes.default(""),
   shippingPrice: money.nullable().optional(),
@@ -147,6 +151,8 @@ export const updateAgentOrderSchema = z
     customerName: customer.customerName.optional(),
     customerPhone: customer.customerPhone.optional(),
     customerAddress: customer.customerAddress.optional(),
+    customerGovernorate: customer.customerGovernorate.optional(),
+    customerArea: customer.customerArea.optional(),
     notes: customer.notes.optional(),
     shippingNotes: customer.shippingNotes.optional(),
     shippingPrice: money.nullable().optional(),

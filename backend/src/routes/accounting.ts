@@ -28,6 +28,8 @@ const include = {
       customerName: true,
       customerPhone: true,
       customerAddress: true,
+      customerGovernorate: true,
+      customerArea: true,
       notes: true,
       shippingNotes: true,
       exportedAt: true,
@@ -94,6 +96,8 @@ function serialize(o: Row) {
     customerName: o.agentOrder?.customerName ?? "",
     customerPhone: o.agentOrder?.customerPhone ?? "",
     customerAddress: o.agentOrder?.customerAddress ?? "",
+    customerGovernorate: o.agentOrder?.customerGovernorate ?? "",
+    customerArea: o.agentOrder?.customerArea ?? "",
     notes: o.agentOrder ? o.agentOrder.notes : o.notes || "",
     shippingNotes: o.agentOrder?.shippingNotes ?? "",
     lines: o.lines.map((l) => ({

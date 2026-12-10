@@ -940,7 +940,7 @@ describe("sales roles: الأدوار الثلاثة المحصورة في ال�
     await api(admin).put(`/api/sales-agents/${ag.id}/prefix`).send({ prefix: 920 });
     const agTok = await login("sales_prod_ag");
     const draftProd = (await api(manager).post("/api/sales/products").send({ name: "بوكس مسودة محمي", components: [{ itemId: isoItem.id, quantity: 1 }] })).body.product;
-    expect((await api(agTok).post("/api/agent/orders").send({ date: "2026-11-02", customerName: "ع", lines: [{ productId: draftProd.id, quantity: 1 }] })).status).toBe(201);
+    expect((await api(agTok).post("/api/agent/orders").send({ date: "2026-11-02", customerName: "ع", customerPhone: "01012345678", lines: [{ productId: draftProd.id, quantity: 1 }] })).status).toBe(201);
     expect((await api(manager).delete(`/api/sales/products/${draftProd.id}`)).status).toBe(409);
   });
 

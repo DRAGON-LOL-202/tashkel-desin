@@ -65,6 +65,8 @@ export interface AgentOrder {
   customerName: string;
   customerPhone: string;
   customerAddress: string;
+  customerGovernorate?: string;
+  customerArea?: string;
   notes: string;
   shippingNotes?: string;
   salesPageId?: string | null;
@@ -111,6 +113,8 @@ export interface AgentOrderInput {
   customerName: string;
   customerPhone: string;
   customerAddress: string;
+  customerGovernorate?: string;
+  customerArea?: string;
   notes: string;
   shippingNotes?: string;
   salesPageId?: string | null;
@@ -185,6 +189,8 @@ export interface FollowOrder {
   customerName: string;
   customerPhone: string;
   customerAddress: string;
+  customerGovernorate?: string;
+  customerArea?: string;
   notes: string;
   shippingNotes?: string;
   lines: FollowOrderLine[];

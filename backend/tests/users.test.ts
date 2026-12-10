@@ -234,8 +234,8 @@ describe("users: حماية حذف المبيعات والسجلات", () => {
     const item = await prisma().inventoryItem.create({ data: { name: "صنف فتاة", categoryId: cat.id, quantity: 10, sellPrice: 50 } });
     const prod = await prisma().salesProduct.create({ data: { name: "بوكس حذف", components: { create: { itemId: item.id, quantity: 1 } } } });
 
-    const draftRes = await api(agTok).post("/api/agent/orders").send({ date: "2026-11-01", customerName: "مسودة", lines: [{ productId: prod.id, quantity: 1 }] });
-    const expOrderRes = await api(agTok).post("/api/agent/orders").send({ date: "2026-11-01", customerName: "منفذ", lines: [{ productId: prod.id, quantity: 2 }] });
+    const draftRes = await api(agTok).post("/api/agent/orders").send({ date: "2026-11-01", customerName: "مسودة", customerPhone: "01012345678", lines: [{ productId: prod.id, quantity: 1 }] });
+    const expOrderRes = await api(agTok).post("/api/agent/orders").send({ date: "2026-11-01", customerName: "منفذ", customerPhone: "01012345678", lines: [{ productId: prod.id, quantity: 2 }] });
     expect(draftRes.status).toBe(201);
     expect(expOrderRes.status).toBe(201);
     expect((await api(admin).post("/api/agent-supervisor/orders/export").send({ ids: [expOrderRes.body.order.id], confirm: true })).status).toBe(200);

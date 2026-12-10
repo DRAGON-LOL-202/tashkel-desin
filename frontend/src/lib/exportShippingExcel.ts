@@ -1,5 +1,6 @@
 import { buildXlsx, XLSX_MIME, type XlsxRow, type XlsxSheet } from "./xlsx";
 import { todayISO } from "./date";
+import { composeFullAddress, detectGovernorateAndArea } from "./egyptShippingZones";
 import type { FollowOrder } from "../types";
 
 function downloadBlob(bytes: Uint8Array<ArrayBuffer>, filename: string) {
@@ -72,18 +73,24 @@ export function exportShippingOrdersExcel(orders: FollowOrder[]) {
     const refNumber: string | number =
       o.waybill && /^\d+$/.test(o.waybill.trim()) ? Number(o.waybill.trim()) : o.waybill || "";
     const shippingNotes = (o.shippingNotes ?? "").trim();
+    const detectedZone = !o.customerGovernorate || !o.customerArea ? detectGovernorateAndArea(o.customerAddress || "") : { governorate: "", area: "" };
+    const addrGov = o.customerGovernorate?.trim() || detectedZone.governorate;
+    const addrArea = o.customerArea?.trim() || detectedZone.area;
+    const excelGov = addrGov || "الجيزة";
+    const excelArea = addrArea || excelGov;
+    const excelAddress = composeFullAddress(addrGov, addrArea, o.customerAddress || "");
 
     const vals: (string | number)[] = [
       idx + 1,
       "شحن عادى",
       "FDP",
       customerName,
-      "الجيزة",
-      "الجيزة",
+      excelGov,
+      excelArea,
       phone1,
       phone2,
       "",
-      o.customerAddress || "",
+      excelAddress,
       "",
       "",
       "",
