@@ -1447,21 +1447,50 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
 
     const oDraft = await mk(ag1, 180, { date: D_EX1, customerName: "مسودة مستبعدة", salesPageId: activePageId });
     const oReg = await mk(ag1, 180, { date: D_EX1, customerName: "أوردر مسجل", salesPageId: activePageId, deposit: 30, shippingPrice: 20 });
-    const oExec = await mk(ag1, 180, { date: D_EX1, customerName: "أوردر منفذ", salesPageId: activePageId, deposit: 50, shippingPrice: 70 });
+    const oExec = await mk(ag1, 180, {
+      date: D_EX1,
+      customerName: "أوردر منفذ",
+      customerPhone: "01011223344 / 01122334455",
+      notes: "ملاحظة بوليصة",
+      shippingNotes: "تواصل قبل الوصول بساعة",
+      salesPageId: activePageId,
+      deposit: 50,
+      shippingPrice: 70,
+    });
+    const oShip = await mk(ag1, 180, { date: D_EX1, customerName: "أوردر مشحون", salesPageId: activePageId });
+    const oDel = await mk(ag1, 180, { date: D_EX1, customerName: "أوردر مسلم", salesPageId: activePageId });
+    const oRet = await mk(ag1, 180, { date: D_EX1, customerName: "أوردر مرتجع", salesPageId: activePageId });
     const oCan = await mk(ag1, 180, { date: D_EX1, customerName: "أوردر ملغي", salesPageId: activePageId });
     const oOtherDay = await mk(ag2, 180, { date: D_EX2, customerName: "أوردر يوم آخر", salesPageId: activePageId });
 
-    expect((await exportIds(agSup, [oReg.id, oExec.id, oCan.id, oOtherDay.id])).status).toBe(200);
+    // ملاحظات الشحن تُحفظ في AgentOrder دون أن تُكتب في ملاحظات بوليصة المبيعات
+    expect((await exportIds(agSup, [oReg.id, oExec.id, oShip.id, oDel.id, oRet.id, oCan.id, oOtherDay.id])).status).toBe(200);
     const soReg = await salesOrderOf(oReg.id);
     const soExec = await salesOrderOf(oExec.id);
+    const soShip = await salesOrderOf(oShip.id);
+    const soDel = await salesOrderOf(oDel.id);
+    const soRet = await salesOrderOf(oRet.id);
     const soCan = await salesOrderOf(oCan.id);
     const soOther = await salesOrderOf(oOtherDay.id);
+    const soExecDb = await prisma().salesOrder.findUniqueOrThrow({ where: { id: soExec } });
+    expect(soExecDb.notes).toContain("ملاحظة بوليصة");
+    expect(soExecDb.notes).not.toContain("تواصل قبل الوصول بساعة");
+
     await setSalesDate(soReg, D_EX1);
     await setSalesDate(soExec, D_EX1);
+    await setSalesDate(soShip, D_EX1);
+    await setSalesDate(soDel, D_EX1);
+    await setSalesDate(soRet, D_EX1);
     await setSalesDate(soCan, D_EX1);
     await setSalesDate(soOther, D_EX2);
     await execute(soExec);
-    await sendToAcct([oExec.id]);
+    await execute(soShip);
+    await execute(soDel);
+    await execute(soRet);
+    await sendToAcct([oExec.id, oShip.id, oDel.id, oRet.id]);
+    await acctStatus(soShip, "SHIPPED");
+    await acctStatus(soDel, "DELIVERED");
+    await api(admin).patch(`/api/sales/orders/${soRet}`).send({ status: "RETURNED" });
     await api(acct).put(`/api/accounting/orders/${soExec}/deposit`).send({ extraDeposit: 20 });
     await api(agSup).post(`/api/agent-supervisor/orders/${oCan.id}/cancel`).send({ reason: "إلغاء ظاهر بالإكسل", confirm: true });
 
@@ -1473,22 +1502,34 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     expect((await api(acct).get("/api/accounting/orders/export?mode=day&date=2027-02")).status).toBe(400);
     expect((await api(acct).get("/api/accounting/orders/export?mode=month&date=2027-02-05")).status).toBe(400);
 
-    // يوم محدد D_EX1: يضم REGISTERED و EXECUTED و CANCELLED ويستبعد DRAFT ويوم D_EX2
+    // يوم محدد D_EX1 (الكل): يضم كل الحالات المسجلة والمصدَّرة ويستبعد DRAFT ويوم D_EX2
     const dayRes = await api(acct).get(`/api/accounting/orders/export?mode=day&date=${D_EX1}`);
     expect(dayRes.status).toBe(200);
     const dayNames = (dayRes.body.orders as { customerName: string }[]).map((o) => o.customerName);
     expect(dayNames).toContain("أوردر مسجل");
     expect(dayNames).toContain("أوردر منفذ");
+    expect(dayNames).toContain("أوردر مشحون");
+    expect(dayNames).toContain("أوردر مسلم");
+    expect(dayNames).toContain("أوردر مرتجع");
     expect(dayNames).toContain("أوردر ملغي");
     expect(dayNames).not.toContain("مسودة مستبعدة");
     expect(dayNames).not.toContain("أوردر يوم آخر");
 
-    const execRow = (dayRes.body.orders as { customerName: string; remainingTotal: number; totalDeposit: number; totalQuantity: number }[])
+    // التصفية بالحالة (تم التنفيذ / شحن + تم التسليم / مرتجع)
+    const onlyExecRes = await api(acct).get(`/api/accounting/orders/export?mode=day&date=${D_EX1}&status=EXECUTED`);
+    expect((onlyExecRes.body.orders as { customerName: string }[]).map((o) => o.customerName)).toEqual(["أوردر منفذ"]);
+    const shipDelRes = await api(acct).get(`/api/accounting/orders/export?mode=day&date=${D_EX1}&status=SHIPPED,DELIVERED`);
+    expect((shipDelRes.body.orders as { customerName: string }[]).map((o) => o.customerName).sort()).toEqual(["أوردر مشحون", "أوردر مسلم"].sort());
+    const retOnlyRes = await api(acct).get(`/api/accounting/orders/export?mode=day&date=${D_EX1}&status=RETURNED`);
+    expect((retOnlyRes.body.orders as { customerName: string }[]).map((o) => o.customerName)).toEqual(["أوردر مرتجع"]);
+
+    const execRow = (dayRes.body.orders as { customerName: string; shippingNotes?: string; remainingTotal: number; totalDeposit: number; totalQuantity: number }[])
       .find((o) => o.customerName === "أوردر منفذ")!;
     // 180 + 70 - (50 + 20) = 180
     expect(execRow.totalDeposit).toBe(70);
     expect(execRow.remainingTotal).toBe(180);
     expect(execRow.totalQuantity).toBe(1);
+    expect(execRow.shippingNotes).toBe("تواصل قبل الوصول بساعة");
     expect(execRow).not.toHaveProperty("costTotal");
 
     // شهر كامل 2027-02: يضم اليومين معاً ويستبعد المسودة

@@ -26,10 +26,12 @@ export interface StoredOrderDraft {
   salesPageId: string;
   customerName: string;
   customerPhone: string;
+  customerPhone2: string;
   customerAddress: string;
   shippingPrice: string;
   deposit: string;
   notes: string;
+  shippingNotes: string;
   lines: StoredLineDraft[];
   updatedAt: number;
 }
@@ -44,10 +46,12 @@ export function hasMeaningfulDraftData(d: StoredOrderDraft | null | undefined): 
   if (
     d.customerName.trim() !== "" ||
     d.customerPhone.trim() !== "" ||
+    (d.customerPhone2 ?? "").trim() !== "" ||
     d.customerAddress.trim() !== "" ||
     d.shippingPrice.trim() !== "" ||
     d.deposit.trim() !== "" ||
     d.notes.trim() !== "" ||
+    (d.shippingNotes ?? "").trim() !== "" ||
     d.salesPageId.trim() !== ""
   ) {
     return true;
@@ -77,10 +81,12 @@ export function loadOrderDraft(key: string | undefined): StoredOrderDraft | null
       salesPageId: typeof parsed.salesPageId === "string" ? parsed.salesPageId : "",
       customerName: typeof parsed.customerName === "string" ? parsed.customerName : "",
       customerPhone: typeof parsed.customerPhone === "string" ? parsed.customerPhone : "",
+      customerPhone2: typeof parsed.customerPhone2 === "string" ? parsed.customerPhone2 : "",
       customerAddress: typeof parsed.customerAddress === "string" ? parsed.customerAddress : "",
       shippingPrice: typeof parsed.shippingPrice === "string" ? parsed.shippingPrice : "",
       deposit: typeof parsed.deposit === "string" ? parsed.deposit : "",
       notes: typeof parsed.notes === "string" ? parsed.notes : "",
+      shippingNotes: typeof parsed.shippingNotes === "string" ? parsed.shippingNotes : "",
       lines: parsed.lines.map((l) => ({
         productId: typeof l.productId === "string" ? l.productId : "",
         quantity: typeof l.quantity === "string" ? l.quantity : "1",

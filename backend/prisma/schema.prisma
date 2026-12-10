@@ -675,6 +675,7 @@ model AgentOrder {
   customerPhone String           @default("")
   customerAddress String         @default("")
   notes           String           @default("")
+  shippingNotes   String           @default("")
   sellPrice       Decimal          @db.Decimal(12, 2)
   shippingPrice   Decimal?         @db.Decimal(12, 2)
   deposit         Decimal          @default(0) @db.Decimal(12, 2)

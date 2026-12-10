@@ -379,6 +379,7 @@ export default function AgentOrdersPage() {
                   </p>
                   {o.customerAddress && <p className="text-xs text-muted sm:col-span-2">{o.customerAddress}</p>}
                   {o.notes && <p className="text-xs text-muted sm:col-span-2">ملاحظات: {o.notes}</p>}
+                  {o.shippingNotes && <p className="text-xs text-primary-deep sm:col-span-2">ملاحظات شحن (لا تظهر بالبوليصة): {o.shippingNotes}</p>}
                   {o.isPostponed && o.postponedTo && (
                     <p className="text-xs font-medium text-[#7C3AED] sm:col-span-2">
                       مؤجَّل حتى: {formatArabicDate(o.postponedTo, "EEEE، d MMMM yyyy")}

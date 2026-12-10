@@ -66,6 +66,7 @@ export interface AgentOrder {
   customerPhone: string;
   customerAddress: string;
   notes: string;
+  shippingNotes?: string;
   salesPageId?: string | null;
   salesPageName?: string | null;
   postponedTo?: string | null;
@@ -111,6 +112,7 @@ export interface AgentOrderInput {
   customerPhone: string;
   customerAddress: string;
   notes: string;
+  shippingNotes?: string;
   salesPageId?: string | null;
   shippingPrice?: number | null;
   deposit?: number | null;
@@ -184,6 +186,7 @@ export interface FollowOrder {
   customerPhone: string;
   customerAddress: string;
   notes: string;
+  shippingNotes?: string;
   lines: FollowOrderLine[];
   /** سعر الخروج (الذي أدخلته الفتاة إن وُجد، وإلا سعر المخزون) */
   sellPrice: number | null;

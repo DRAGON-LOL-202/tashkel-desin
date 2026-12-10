@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Minus, PackagePlus, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, Minus, PackagePlus, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/Button";
 import { FieldWrap, Input, Select, Textarea } from "../ui/Field";
@@ -118,6 +118,30 @@ const validMoney = (s: string) => {
   return s.trim() !== "" && Number.isFinite(n) && n >= 0 && n <= 10_000_000 && Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
 };
 
+const normalizePhoneDigits = (raw: string): string =>
+  raw
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/\D/g, "");
+
+const splitPhones = (raw: string): [string, string] => {
+  const parts = raw
+    .split(/[/\\|]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return [parts[0] ?? "", parts.slice(1).join(" / ")];
+};
+
+const combinePhones = (p1: string, p2: string): string =>
+  [p1.trim(), p2.trim()].filter(Boolean).join(" / ");
+
+const inspectPhone = (raw: string): { status: "empty" | "ok" | "short" | "long"; digits: number } => {
+  const digits = normalizePhoneDigits(raw).length;
+  if (raw.trim() === "" && digits === 0) return { status: "empty", digits: 0 };
+  if (digits === 11) return { status: "ok", digits };
+  return { status: digits < 11 ? "short" : "long", digits };
+};
+
 const newProductLine = (
   productId = "",
   quantity = "1",
@@ -174,11 +198,16 @@ export function AgentOrderModal({
 }: AgentOrderModalProps) {
   const targetId = editing?.id ?? "new";
   const matchingDraft = initialDraft && initialDraft.targetId === targetId && hasMeaningfulDraftData(initialDraft) ? initialDraft : null;
+  const [editingPhone1, editingPhone2] = splitPhones(editing?.customerPhone ?? "");
 
   const [date, setDate] = useState(() => matchingDraft?.date || editing?.date || todayISO());
   const [salesPageId, setSalesPageId] = useState(() => matchingDraft?.salesPageId ?? editing?.salesPageId ?? "");
   const [customerName, setCustomerName] = useState(() => matchingDraft?.customerName ?? editing?.customerName ?? "");
-  const [customerPhone, setCustomerPhone] = useState(() => matchingDraft?.customerPhone ?? editing?.customerPhone ?? "");
+  const [customerPhone, setCustomerPhone] = useState(() => matchingDraft?.customerPhone ?? editingPhone1);
+  const [customerPhone2, setCustomerPhone2] = useState(() => matchingDraft?.customerPhone2 ?? editingPhone2);
+  const [showSecondPhone, setShowSecondPhone] = useState(
+    () => (matchingDraft?.customerPhone2 ?? editingPhone2).trim() !== ""
+  );
   const [customerAddress, setCustomerAddress] = useState(() => matchingDraft?.customerAddress ?? editing?.customerAddress ?? "");
   const [shippingPrice, setShippingPrice] = useState(
     () => matchingDraft?.shippingPrice ?? (editing?.shippingPrice != null ? String(editing.shippingPrice) : "")
@@ -187,11 +216,18 @@ export function AgentOrderModal({
     () => matchingDraft?.deposit ?? (editing?.deposit && editing.deposit > 0 ? String(editing.deposit) : "")
   );
   const [notes, setNotes] = useState(() => matchingDraft?.notes ?? editing?.notes ?? "");
+  const [shippingNotes, setShippingNotes] = useState(() => matchingDraft?.shippingNotes ?? editing?.shippingNotes ?? "");
   const [lines, setLines] = useState<LineDraft[]>(() => buildInitialLines(editing, matchingDraft));
   const [restoredNotice, setRestoredNotice] = useState(() => Boolean(matchingDraft));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const skipPersistRef = useRef(false);
+
+  const phone1Check = inspectPhone(customerPhone);
+  const phone2Check = inspectPhone(customerPhone2);
+  const hasPhoneLengthWarning =
+    (phone1Check.status === "short" || phone1Check.status === "long") ||
+    (showSecondPhone && (phone2Check.status === "short" || phone2Check.status === "long"));
 
   const draftSnapshot: StoredOrderDraft = useMemo(
     () => ({
@@ -201,10 +237,12 @@ export function AgentOrderModal({
       salesPageId,
       customerName,
       customerPhone,
+      customerPhone2,
       customerAddress,
       shippingPrice,
       deposit,
       notes,
+      shippingNotes,
       lines: lines.map((l) => ({
         productId: l.productId,
         quantity: l.quantity,
@@ -214,7 +252,7 @@ export function AgentOrderModal({
       })),
       updatedAt: 0,
     }),
-    [targetId, editing?.waybill, date, salesPageId, customerName, customerPhone, customerAddress, shippingPrice, deposit, notes, lines]
+    [targetId, editing?.waybill, date, salesPageId, customerName, customerPhone, customerPhone2, customerAddress, shippingPrice, deposit, notes, shippingNotes, lines]
   );
 
   useEffect(() => {
@@ -374,14 +412,18 @@ export function AgentOrderModal({
   const remainingTotal = Math.max(0, Math.round(boxesTotalCents + shippingCents - depositCents)) / 100;
 
   const resetToFresh = () => {
+    const [p1, p2] = splitPhones(editing?.customerPhone ?? "");
     setDate(editing?.date ?? todayISO());
     setSalesPageId(editing?.salesPageId ?? "");
     setCustomerName(editing?.customerName ?? "");
-    setCustomerPhone(editing?.customerPhone ?? "");
+    setCustomerPhone(p1);
+    setCustomerPhone2(p2);
+    setShowSecondPhone(p2 !== "");
     setCustomerAddress(editing?.customerAddress ?? "");
     setShippingPrice(editing?.shippingPrice != null ? String(editing.shippingPrice) : "");
     setDeposit(editing?.deposit && editing.deposit > 0 ? String(editing.deposit) : "");
     setNotes(editing?.notes ?? "");
+    setShippingNotes(editing?.shippingNotes ?? "");
     setLines(buildInitialLines(editing, null));
     setRestoredNotice(false);
     setError("");
@@ -470,9 +512,10 @@ export function AgentOrderModal({
         date,
         salesPageId,
         customerName: customerName.trim(),
-        customerPhone: customerPhone.trim(),
+        customerPhone: combinePhones(customerPhone, showSecondPhone ? customerPhone2 : ""),
         customerAddress: customerAddress.trim(),
         notes: notes.trim(),
+        shippingNotes: shippingNotes.trim(),
         ...(parsedShipping !== undefined ? { shippingPrice: parsedShipping } : {}),
         deposit: parsedDeposit,
         lines: parsedLines,
@@ -543,9 +586,87 @@ export function AgentOrderModal({
         <FieldWrap label="إسم العميل" htmlFor="ao-name">
           <Input id="ao-name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={120} placeholder="اسم العميل ثلاثي" />
         </FieldWrap>
-        <FieldWrap label="تليفون" htmlFor="ao-phone">
-          <Input id="ao-phone" dir="ltr" inputMode="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} maxLength={60} placeholder="01097457278 / 01029793559" />
-        </FieldWrap>
+        <div>
+          <FieldWrap label="تليفون (11 رقماً)" htmlFor="ao-phone">
+            <Input
+              id="ao-phone"
+              dir="ltr"
+              inputMode="tel"
+              value={customerPhone}
+              onChange={(e) => setCustomerPhone(e.target.value)}
+              maxLength={30}
+              placeholder="01012345678"
+              className={phone1Check.status === "short" || phone1Check.status === "long" ? "!border-operational" : ""}
+            />
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              {phone1Check.status === "ok" ? (
+                <span className="font-semibold text-primary-deep">✓ 11 رقم صحيح</span>
+              ) : phone1Check.status === "short" ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-operational" role="status">
+                  <AlertTriangle size={12} />
+                  تحذير: رقم الهاتف أقل من 11 رقماً ({phone1Check.digits}/11)
+                </span>
+              ) : phone1Check.status === "long" ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-problem" role="status">
+                  <AlertTriangle size={12} />
+                  تحذير: رقم الهاتف أكثر من 11 رقماً ({phone1Check.digits}/11)
+                </span>
+              ) : (
+                <span className="text-muted">أدخل رقم هاتف من 11 رقماً</span>
+              )}
+              {!showSecondPhone && (
+                <button
+                  type="button"
+                  onClick={() => setShowSecondPhone(true)}
+                  className="inline-flex items-center gap-1 font-semibold text-primary-deep hover:underline"
+                >
+                  <Plus size={12} />
+                  إضافة رقم هاتف آخر
+                </button>
+              )}
+            </div>
+          </FieldWrap>
+          {showSecondPhone && (
+            <FieldWrap label="رقم هاتف آخر (اختياري — 11 رقماً)" htmlFor="ao-phone-2">
+              <div className="flex items-center gap-1.5">
+                <Input
+                  id="ao-phone-2"
+                  dir="ltr"
+                  inputMode="tel"
+                  value={customerPhone2}
+                  onChange={(e) => setCustomerPhone2(e.target.value)}
+                  maxLength={30}
+                  placeholder="01098765432"
+                  className={phone2Check.status === "short" || phone2Check.status === "long" ? "!border-operational" : ""}
+                />
+                <button
+                  type="button"
+                  aria-label="إزالة رقم الهاتف الآخر"
+                  onClick={() => {
+                    setShowSecondPhone(false);
+                    setCustomerPhone2("");
+                  }}
+                  className="flex h-10 w-9 shrink-0 items-center justify-center rounded-control border border-border text-problem hover:bg-problem/10"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              {phone2Check.status === "ok" && <p className="mt-1 text-[11px] font-semibold text-primary-deep">✓ 11 رقم صحيح</p>}
+              {phone2Check.status === "short" && (
+                <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-operational" role="status">
+                  <AlertTriangle size={12} />
+                  تحذير: الرقم الإضافي أقل من 11 رقماً ({phone2Check.digits}/11)
+                </p>
+              )}
+              {phone2Check.status === "long" && (
+                <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-problem" role="status">
+                  <AlertTriangle size={12} />
+                  تحذير: الرقم الإضافي أكثر من 11 رقماً ({phone2Check.digits}/11)
+                </p>
+              )}
+            </FieldWrap>
+          )}
+        </div>
         <FieldWrap label="العنوان" htmlFor="ao-address">
           <Input id="ao-address" value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} maxLength={300} placeholder="المحافظة / المركز / العنوان" />
         </FieldWrap>
@@ -860,9 +981,21 @@ export function AgentOrderModal({
         </div>
       </div>
 
-      <FieldWrap label="الملاحظات" htmlFor="ao-notes">
-        <Textarea id="ao-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} placeholder="الاسم على الميدالية / تفاصيل المحتويات..." className="!min-h-[72px]" />
-      </FieldWrap>
+      <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+        <FieldWrap label="الملاحظات (تظهر في البوليصة)" htmlFor="ao-notes">
+          <Textarea id="ao-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} placeholder="الاسم على الميدالية / تفاصيل المحتويات..." className="!min-h-[72px]" />
+        </FieldWrap>
+        <FieldWrap label="ملاحظات شحن (لا تظهر في البوليصة — لإكسل الشحن فقط)" htmlFor="ao-shipping-notes">
+          <Textarea id="ao-shipping-notes" value={shippingNotes} onChange={(e) => setShippingNotes(e.target.value)} maxLength={1000} placeholder="ملاحظات خاصة بشركة الشحن أو التوصيل..." className="!min-h-[72px]" />
+        </FieldWrap>
+      </div>
+
+      {hasPhoneLengthWarning && (
+        <p className="mb-2 flex items-center gap-1.5 rounded-control border border-operational/40 bg-operational/10 px-3 py-2 text-xs font-medium text-operational" role="status">
+          <AlertTriangle size={14} className="shrink-0" />
+          <span>تنبيه: يوجد رقم هاتف عدد أرقامه لا يساوي 11 رقماً، تأكدي من الرقم قبل الحفظ.</span>
+        </p>
+      )}
 
       {error && (
         <p className="mb-3 text-sm text-problem" role="alert">

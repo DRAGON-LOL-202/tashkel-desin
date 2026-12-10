@@ -125,6 +125,7 @@ const customer = {
   customerPhone: z.string().trim().max(60, "رقم الهاتف طويل جداً"),
   customerAddress: z.string().trim().max(300, "العنوان طويل جداً"),
   notes: z.string().trim().max(1000, "الملاحظات طويلة جداً"),
+  shippingNotes: z.string().trim().max(1000, "ملاحظات الشحن طويلة جداً"),
 };
 
 export const createAgentOrderSchema = z.object({
@@ -133,6 +134,7 @@ export const createAgentOrderSchema = z.object({
   customerPhone: customer.customerPhone.default(""),
   customerAddress: customer.customerAddress.default(""),
   notes: customer.notes.default(""),
+  shippingNotes: customer.shippingNotes.default(""),
   shippingPrice: money.nullable().optional(),
   deposit: money.nullable().optional(),
   salesPageId: id.nullable().optional(),
@@ -146,6 +148,7 @@ export const updateAgentOrderSchema = z
     customerPhone: customer.customerPhone.optional(),
     customerAddress: customer.customerAddress.optional(),
     notes: customer.notes.optional(),
+    shippingNotes: customer.shippingNotes.optional(),
     shippingPrice: money.nullable().optional(),
     deposit: money.nullable().optional(),
     salesPageId: id.nullable().optional(),

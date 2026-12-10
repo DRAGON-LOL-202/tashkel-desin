@@ -237,6 +237,7 @@ export const accountingService = {
   async exportOrders(params: {
     mode: "day" | "month";
     date: string;
+    status?: string;
     agentId?: string;
     salesPageId?: string;
   }): Promise<{ orders: FollowOrder[]; total: number; mode: "day" | "month"; from: string; to: string }> {

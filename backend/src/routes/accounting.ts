@@ -29,6 +29,7 @@ const include = {
       customerPhone: true,
       customerAddress: true,
       notes: true,
+      shippingNotes: true,
       exportedAt: true,
       createdAt: true,
       cancelReason: true,
@@ -94,6 +95,7 @@ function serialize(o: Row) {
     customerPhone: o.agentOrder?.customerPhone ?? "",
     customerAddress: o.agentOrder?.customerAddress ?? "",
     notes: o.agentOrder ? o.agentOrder.notes : o.notes || "",
+    shippingNotes: o.agentOrder?.shippingNotes ?? "",
     lines: o.lines.map((l) => ({
       id: l.id,
       productName: l.productName,
@@ -302,10 +304,20 @@ accountingRouter.get(
 
     const agentId = typeof req.query.agentId === "string" ? idOf(req.query.agentId) : "";
     const salesPageQ = typeof req.query.salesPageId === "string" ? req.query.salesPageId.trim() : "";
+    const rawStatusQ = typeof req.query.status === "string" ? req.query.status.trim() : "";
+    const EXPORT_ALLOWED_STATUSES = ["REGISTERED", "EXECUTED", "SHIPPED", "DELIVERED", "RETURNED"] as const;
+    const requestedStatuses =
+      rawStatusQ && rawStatusQ.toUpperCase() !== "ALL"
+        ? rawStatusQ
+            .split(",")
+            .map((s) => s.trim().toUpperCase())
+            .filter((s): s is (typeof EXPORT_ALLOWED_STATUSES)[number] => (EXPORT_ALLOWED_STATUSES as readonly string[]).includes(s))
+        : [];
     const where: Prisma.SalesOrderWhereInput = {
       date: { gte: from, lte: to },
       ...(agentId ? { agentId } : {}),
       ...(salesPageQ === "unassigned" ? { salesPageId: null } : salesPageQ ? { salesPageId: idOf(salesPageQ) || "__none__" } : {}),
+      ...(requestedStatuses.length > 0 ? { status: { in: requestedStatuses }, cancelledAt: null } : {}),
     };
 
     const collected: ReturnType<typeof serialize>[] = [];

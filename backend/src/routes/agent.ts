@@ -130,6 +130,7 @@ export function serializeAgentOrder(o: AgentOrderRow, today: string = todayLocal
     customerPhone: o.customerPhone,
     customerAddress: o.customerAddress,
     notes: o.notes,
+    shippingNotes: o.shippingNotes,
     salesPageId: o.salesPageId ?? null,
     salesPageName: o.salesPage?.name ?? null,
     postponedTo: postponed ? o.postponedTo : null,
@@ -677,6 +678,7 @@ agentRouter.post(
           customerPhone: body.customerPhone,
           customerAddress: body.customerAddress,
           notes: body.notes,
+          shippingNotes: body.shippingNotes,
           salesPageId,
           sellPrice: centsToDecimalString(resolved.sellCents),
           deposit: centsToDecimalString(body.deposit ? toCents(body.deposit) : 0),
@@ -747,6 +749,7 @@ async function updateDraftAgentOrder(
         ...(body.customerPhone !== undefined ? { customerPhone: body.customerPhone } : {}),
         ...(body.customerAddress !== undefined ? { customerAddress: body.customerAddress } : {}),
         ...(body.notes !== undefined ? { notes: body.notes } : {}),
+        ...(body.shippingNotes !== undefined ? { shippingNotes: body.shippingNotes } : {}),
         ...(nextSalesPageId !== undefined ? { salesPageId: nextSalesPageId } : {}),
         ...(body.shippingPrice !== undefined
           ? { shippingPrice: body.shippingPrice === null ? null : centsToDecimalString(toCents(body.shippingPrice)) }

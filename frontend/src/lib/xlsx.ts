@@ -21,7 +21,13 @@ export type CellStyle =
   | "salesSerial"
   | "salesWaybill"
   | "salesCell"
-  | "salesTotalCol";
+  | "salesTotalCol"
+  | "salesStatusReturned"
+  | "salesStatusDelivered"
+  | "salesStatusShipped"
+  | "salesStatusExecuted"
+  | "salesStatusRegistered"
+  | "salesStatusCancelled";
 
 export interface XlsxCell {
   v: string | number | null;
@@ -67,6 +73,12 @@ const STYLE_INDEX: Record<CellStyle | "default", number> = {
   salesWaybill: 16,
   salesCell: 17,
   salesTotalCol: 18,
+  salesStatusReturned: 19,
+  salesStatusDelivered: 20,
+  salesStatusShipped: 21,
+  salesStatusExecuted: 22,
+  salesStatusRegistered: 23,
+  salesStatusCancelled: 24,
 };
 
 const MAX_CELL_CHARS = 32000; // حد Excel 32767 حرفاً للخلية
@@ -165,16 +177,20 @@ const STYLES_XML =
   `<font><b/><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/><family val="2"/></font>` + // 6 خلايا المبيعات أسود عريض
   `<font><b/><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/><family val="2"/></font>` + // 7 بوليصة أحمر عريض
   `</fonts>` +
-  `<fills count="9">` +
+  `<fills count="13">` +
   `<fill><patternFill patternType="none"/></fill>` +
   `<fill><patternFill patternType="gray125"/></fill>` +
   `<fill><patternFill patternType="solid"><fgColor rgb="FF148D72"/><bgColor indexed="64"/></patternFill></fill>` + // 2 أخضر
   `<fill><patternFill patternType="solid"><fgColor rgb="FFE3EEEA"/><bgColor indexed="64"/></patternFill></fill>` + // 3 رمادي فاتح
-  `<fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill>` + // 4 أصفر
-  `<fill><patternFill patternType="solid"><fgColor rgb="FFFF0000"/><bgColor indexed="64"/></patternFill></fill>` + // 5 أحمر
+  `<fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill>` + // 4 أصفر (شحن)
+  `<fill><patternFill patternType="solid"><fgColor rgb="FFFF0000"/><bgColor indexed="64"/></patternFill></fill>` + // 5 أحمر (مرتجع / رأس)
   `<fill><patternFill patternType="solid"><fgColor rgb="FFC4BD97"/><bgColor indexed="64"/></patternFill></fill>` + // 6 بيج م
   `<fill><patternFill patternType="solid"><fgColor rgb="FF92D050"/><bgColor indexed="64"/></patternFill></fill>` + // 7 أخضر بوليصة
   `<fill><patternFill patternType="solid"><fgColor rgb="FF4F81BD"/><bgColor indexed="64"/></patternFill></fill>` + // 8 أزرق الإجمالي
+  `<fill><patternFill patternType="solid"><fgColor rgb="FF00B050"/><bgColor indexed="64"/></patternFill></fill>` + // 9 أخضر تم التسليم
+  `<fill><patternFill patternType="solid"><fgColor rgb="FF00B0F0"/><bgColor indexed="64"/></patternFill></fill>` + // 10 أزرق سماوي تم التنفيذ
+  `<fill><patternFill patternType="solid"><fgColor rgb="FFD9E1F2"/><bgColor indexed="64"/></patternFill></fill>` + // 11 رمادي مزرق مسجل
+  `<fill><patternFill patternType="solid"><fgColor rgb="FF7F7F7F"/><bgColor indexed="64"/></patternFill></fill>` + // 12 رمادي ملغي
   `</fills>` +
   `<borders count="3">` +
   `<border><left/><right/><top/><bottom/><diagonal/></border>` +
@@ -188,7 +204,7 @@ const STYLES_XML =
   `</border>` +
   `</borders>` +
   `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-  `<cellXfs count="19">` +
+  `<cellXfs count="25">` +
   `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` + // 0 default
   `<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 1 title
   `<xf numFmtId="0" fontId="1" fillId="2" borderId="${BORDER}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` + // 2 header
@@ -208,6 +224,12 @@ const STYLES_XML =
   `<xf numFmtId="0" fontId="7" fillId="7" borderId="${SALES_BORDER}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 16 salesWaybill
   `<xf numFmtId="0" fontId="6" fillId="0" borderId="${SALES_BORDER}" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` + // 17 salesCell
   `<xf numFmtId="0" fontId="6" fillId="8" borderId="${SALES_BORDER}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 18 salesTotalCol
+  `<xf numFmtId="0" fontId="1" fillId="5" borderId="${SALES_BORDER}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 19 salesStatusReturned
+  `<xf numFmtId="0" fontId="1" fillId="9" borderId="${SALES_BORDER}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 20 salesStatusDelivered
+  `<xf numFmtId="0" fontId="6" fillId="4" borderId="${SALES_BORDER}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 21 salesStatusShipped
+  `<xf numFmtId="0" fontId="1" fillId="10" borderId="${SALES_BORDER}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 22 salesStatusExecuted
+  `<xf numFmtId="0" fontId="6" fillId="11" borderId="${SALES_BORDER}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 23 salesStatusRegistered
+  `<xf numFmtId="0" fontId="1" fillId="12" borderId="${SALES_BORDER}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` + // 24 salesStatusCancelled
   `</cellXfs>` +
   `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
   `</styleSheet>`;
