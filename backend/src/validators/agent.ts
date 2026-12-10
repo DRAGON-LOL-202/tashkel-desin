@@ -214,6 +214,7 @@ export const setPrefixSchema = z.object({
 export const accountantStatusSchema = z.object({ status: z.enum(["EXECUTED", "SHIPPED", "DELIVERED"], { message: "الحالة المسموحة: تم التنفيذ أو شحن أو تم التسليم" }) });
 export const returnFlagSchema = z.object({ flagged: z.boolean({ message: "قيمة غير صالحة" }) });
 export const shippingPriceSchema = z.object({ shippingPrice: money.nullable() });
+export const accountantAgentShippingSchema = z.object({ shippingPrice: agentShippingPrice });
 export const extraDepositSchema = z.object({ extraDeposit: money.nullable() });
 
 const pageName = z.string().trim().min(1, "اسم الصفحة مطلوب").max(80, "اسم الصفحة طويل جداً");

@@ -37,7 +37,7 @@ const PAGE_SIZE = 20;
 
 // متابعة أوردرات المبيعات: جدول متابعة، تغيير الحالة من القائمة المنسدلة، سعر الشحن، معاينة/طباعة البوليصة، وتحديد عدة بوالص لتحميلها كـ PDF.
 export default function SalesFollowUpPage() {
-  const [status, setStatus] = useState<(typeof STATUS_TABS)[number]>("");
+  const [status, setStatus] = useState<(typeof STATUS_TABS)[number]>("EXECUTED");
   const [agentId, setAgentId] = useState("");
   const [search, setSearch] = useState("");
   const [from, setFrom] = useState("");
@@ -109,6 +109,11 @@ export default function SalesFollowUpPage() {
     await orders.reload();
     return r.ok;
   };
+  const agentShipping = async (o: FollowOrder, price: 40 | 70 | 120) => {
+    const r = await run(() => accountingService.setAgentShipping(o.id, price));
+    if (r.ok) show(`تم تحديد شحن الفتاة (${price} ج.م)`);
+    await orders.reload();
+  };
 
   const extraDeposit = async (o: FollowOrder, amount: number | null) => {
     const r = await run(() => accountingService.setExtraDeposit(o.id, amount));
@@ -177,9 +182,9 @@ export default function SalesFollowUpPage() {
     ];
   }, []);
 
-  const hasFilters = Boolean(status || agentId || q || from || to);
+  const hasFilters = Boolean(status !== "EXECUTED" || agentId || q || from || to);
   const resetFilters = () => {
-    setStatus("");
+    setStatus("EXECUTED");
     setAgentId("");
     setSearch("");
     setFrom("");
@@ -449,6 +454,7 @@ export default function SalesFollowUpPage() {
             onStatus={changeStatus}
             onFlag={flag}
             onShipping={shipping}
+            onAgentShipping={agentShipping}
             onExtraDeposit={extraDeposit}
             onPrintOne={(o) => void handlePrintList([o])}
             onDelete={setDeletingOrder}

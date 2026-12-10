@@ -43,6 +43,7 @@ function describeLog(l: OrderLogEntry): string {
   if (l.event === "STATUS") return `تغيير الحالة: ${statusText(l.from)} ← ${statusText(l.to)}`;
   if (l.event === "RETURN_FLAG") return l.to === "true" ? "وضع علامة مرتجع" : "إزالة علامة مرتجع";
   if (l.event === "SHIPPING_PRICE") return `سعر الشحن: ${l.from ?? "غير محدد"} ← ${l.to ?? "غير محدد"}`;
+  if (l.event === "AGENT_SHIPPING_PRICE") return `شحن ثابت (الفتاة): ${l.from ?? "غير محدد"} ← ${l.to ?? "غير محدد"}`;
   if (l.event === "EXTRA_DEPOSIT") return `عربون إضافي: ${l.from ?? "0"} ← ${l.to ?? "0"}`;
   if (l.event === "EXPORT") return `تصدير الأوردر للمبيعات${l.to ? ` (بوليصة ${l.to})` : ""}`;
   if (l.event === "CANCEL") return `إلغاء الأوردر${l.to ? `: ${l.to}` : ""}`;

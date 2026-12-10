@@ -2072,5 +2072,31 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     const agAfter = await api(ag1).get("/api/agent/orders?bucket=delivered");
     const agShipRow = (agAfter.body.orders as { id: string; shippedAt?: string | null }[]).find((x) => x.id === ordId);
     expect(agShipRow?.shippedAt).toBe(firstShippedAt);
+
+    // المحاسب لا يمكنه تغيير شحن الفتاة إذا كانت قد اختارته بالفعل (409)
+    expect((await api(acct).put(`/api/accounting/orders/${soId}/agent-shipping`).send({ shippingPrice: 120 })).status).toBe(409);
+
+    // عندما لا تختار الفتاة شحناً: يختار المحاسب من (40 / 70 / 120) دون المساس بسعر الشحن اليدوي
+    const noTier = await api(ag1).post("/api/agent/orders").send({
+      date: D_SHIP,
+      customerName: "بلا شحن فتاة",
+      customerPhone: "01012345678",
+      salesPageId: activePageId,
+      lines: [{ productId: box.id, quantity: 1 }],
+    });
+    expect(noTier.status).toBe(201);
+    const noTierId = noTier.body.order.id as string;
+    expect((await exportIds(agSup, [noTierId])).status).toBe(200);
+    const noTierSo = await salesOrderOf(noTierId);
+    expect((await setSalesDate(noTierSo, D_SHIP)).status).toBe(200);
+    expect((await execute(noTierSo)).status).toBe(200);
+    expect((await sendToAcct([noTierId])).status).toBe(200);
+
+    expect((await api(acct).put(`/api/accounting/orders/${noTierSo}/shipping`).send({ shippingPrice: 140 })).status).toBe(200);
+    expect((await api(acct).put(`/api/accounting/orders/${noTierSo}/agent-shipping`).send({ shippingPrice: 50 })).status).toBe(400);
+    const pickRes = await api(acct).put(`/api/accounting/orders/${noTierSo}/agent-shipping`).send({ shippingPrice: 120 });
+    expect(pickRes.status).toBe(200);
+    expect(pickRes.body.order).toMatchObject({ shippingPrice: 140, agentShippingPrice: 120 });
+    expect((await api(acct).put(`/api/accounting/orders/${noTierSo}/agent-shipping`).send({ shippingPrice: 40 })).status).toBe(409);
   });
 });

@@ -7,7 +7,7 @@ import { badRequest, conflict, notFound } from "../utils/httpError.js";
 import { centsToDecimalString, fromCents, generalAccounts, matchesBucket, summarize, toCents, BUCKETS, type AccountingRow, type Bucket } from "../utils/agentMath.js";
 import { num2, num3 } from "../utils/inventorySerialize.js";
 import { itemSelect, orderSellCents, customComponentsCents } from "../utils/salesSerialize.js";
-import { accountantStatusSchema, extraDepositSchema, returnFlagSchema, shippingPriceSchema } from "../validators/agent.js";
+import { accountantAgentShippingSchema, accountantStatusSchema, extraDepositSchema, returnFlagSchema, shippingPriceSchema } from "../validators/agent.js";
 
 // متابعة أوردرات المبيعات + حسابات الفتيات. للمحاسب (SALES_ACCOUNTANT) والإدارة.
 // المحاسب هنا لا يعدّل محتوى الأوردر ولا ينفّذ مرتجعاً مخزنياً ولا يخصم مخزوناً: يغيّر الحالة (تم التنفيذ/شحن/تسليم) وعلامة المرتجع وسعر الشحن فقط.
@@ -412,6 +412,30 @@ accountingRouter.put(
       if (before === next) return o;
       await tx.salesOrder.update({ where: { id: o.id }, data: { shippingPrice: next } });
       await tx.salesOrderStatusLog.create({ data: { orderId: o.id, event: "SHIPPING_PRICE", fromValue: before, toValue: next, byId: req.user!.id } });
+      return tx.salesOrder.findUniqueOrThrow({ where: { id: o.id }, include });
+    });
+    res.json({ order: serialize(updated) });
+  })
+);
+
+// سعر الشحن الثابت (40 / 70 / 120): يختاره المحاسب لأوردر فتاة لم تختره الفتاة، دون تغيير سعر الشحن اليدوي أو عمولة الفتاة
+accountingRouter.put(
+  "/orders/:id/agent-shipping",
+  asyncHandler(async (req, res) => {
+    const { shippingPrice } = accountantAgentShippingSchema.parse(req.body);
+    const orderId = idOf(req.params.id);
+    const updated = await prisma().$transaction(async (tx) => {
+      const o = await lockAgentOrder(tx, orderId);
+      if (!o.agentOrder) throw badRequest("هذا الأوردر يدوي وليس له سجل فتاة");
+      if (o.status === "REGISTERED") throw badRequest("حدّد سعر الشحن الثابت بعد «تم التنفيذ»");
+      if (o.agentOrder.shippingPrice !== null) {
+        throw conflict("تم تحديد سعر الشحن الثابت لهذا الأوردر بالفعل");
+      }
+      const next = centsToDecimalString(toCents(shippingPrice));
+      await tx.agentOrder.update({ where: { id: o.agentOrder.id }, data: { shippingPrice: next } });
+      await tx.salesOrderStatusLog.create({
+        data: { orderId: o.id, event: "AGENT_SHIPPING_PRICE", fromValue: null, toValue: next, byId: req.user!.id },
+      });
       return tx.salesOrder.findUniqueOrThrow({ where: { id: o.id }, include });
     });
     res.json({ order: serialize(updated) });

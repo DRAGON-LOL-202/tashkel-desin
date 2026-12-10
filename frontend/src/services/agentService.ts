@@ -229,6 +229,11 @@ export const accountingService = {
     return order;
   },
 
+  async setAgentShipping(id: string, shippingPrice: 40 | 70 | 120): Promise<FollowOrder> {
+    const { order } = await api<{ order: FollowOrder }>(`/accounting/orders/${id}/agent-shipping`, { method: "PUT", body: { shippingPrice } });
+    return order;
+  },
+
   async setExtraDeposit(id: string, extraDeposit: number | null): Promise<FollowOrder> {
     const { order } = await api<{ order: FollowOrder }>(`/accounting/orders/${id}/deposit`, { method: "PUT", body: { extraDeposit } });
     return order;

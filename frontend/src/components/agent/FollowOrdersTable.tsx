@@ -21,6 +21,7 @@ interface FollowOrdersTableProps {
   onStatus: (o: FollowOrder, status: "EXECUTED" | "SHIPPED" | "DELIVERED") => Promise<void>;
   onFlag: (o: FollowOrder, flagged: boolean) => Promise<void>;
   onShipping: (o: FollowOrder, price: number | null) => Promise<boolean>;
+  onAgentShipping?: (o: FollowOrder, price: 40 | 70 | 120) => Promise<void>;
   onExtraDeposit: (o: FollowOrder, amount: number | null) => Promise<boolean>;
   onPrintOne: (o: FollowOrder) => void;
   onDelete?: (o: FollowOrder) => void;
@@ -42,6 +43,7 @@ export function FollowOrdersTable({
   onStatus,
   onFlag,
   onShipping,
+  onAgentShipping,
   onExtraDeposit,
   onPrintOne,
   onDelete,
@@ -83,7 +85,8 @@ export function FollowOrdersTable({
               <th className="whitespace-nowrap px-4 py-3">تاريخ الشحن</th>
               <th className="whitespace-nowrap px-4 py-3">الحالة</th>
               <th className="whitespace-nowrap px-4 py-3">الفتاة</th>
-              <th className="whitespace-nowrap px-4 py-3">سعر الشحن</th>
+              <th className="whitespace-nowrap px-4 py-3">شحن الفتاة (ثابت)</th>
+              <th className="whitespace-nowrap px-4 py-3">سعر الشحن (يدوي)</th>
               <th className="whitespace-nowrap px-4 py-3">العربون</th>
               <th className="whitespace-nowrap px-4 py-3">إجراء</th>
             </tr>
@@ -256,29 +259,66 @@ export function FollowOrdersTable({
                     )}
                   </td>
 
-                  {/* سعر الشحن */}
+                  {/* شحن الفتاة (ثابت: 40 / 70 / 120 — أو قائمة منسدلة للمحاسب إن لم تختره الفتاة) */}
                   <td className="whitespace-nowrap px-4 py-3 align-middle">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {canAct ? (
-                        <ShippingCell
-                          value={o.shippingPrice}
-                          disabled={o.cancelled || o.status === "REGISTERED"}
-                          onSave={(v) => onShipping(o, v)}
-                        />
-                      ) : (
-                        <span className="tabular-nums text-muted">
-                          {o.shippingPrice === null ? "—" : fmtMoney(o.shippingPrice)}
-                        </span>
-                      )}
-                      {o.agentShippingPrice != null && (
-                        <span
-                          className="rounded-full border border-border bg-background/70 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-muted"
-                          title="السعر الثابت الذي اختارته الفتاة عند إدخال الأوردر"
+                    {o.agentShippingPrice != null ? (
+                      <span
+                        className="inline-flex h-8 items-center rounded-full border border-border bg-background/70 px-3 text-xs font-semibold tabular-nums text-text"
+                        title="السعر الثابت الذي اختارته الفتاة عند إدخال الأوردر"
+                      >
+                        {fmtMoney(o.agentShippingPrice)}
+                      </span>
+                    ) : o.source === "AGENT" && canAct && onAgentShipping && !o.cancelled && o.status !== "REGISTERED" ? (
+                      <div className="relative inline-flex items-center">
+                        <select
+                          aria-label={`اختيار شحن الفتاة للأوردر ${o.waybill || o.id}`}
+                          disabled={isBusy}
+                          value=""
+                          onChange={(e) => {
+                            const n = Number(e.target.value);
+                            if (n === 40 || n === 70 || n === 120) {
+                              void runRow(o.id, () => onAgentShipping(o, n));
+                            }
+                          }}
+                          className="h-8 cursor-pointer appearance-none rounded-full border border-primary-deep/40 bg-primary/10 pl-7 pr-3 text-xs font-semibold text-primary-deep outline-none focus:ring-2 focus:ring-primary-dark disabled:cursor-not-allowed disabled:opacity-60"
                         >
-                          الفتاة: {fmtMoney(o.agentShippingPrice)}
-                        </span>
-                      )}
-                    </div>
+                          <option value="" disabled className="bg-surface text-muted">
+                            اختر...
+                          </option>
+                          <option value="40" className="bg-surface text-text">
+                            40 ج.م
+                          </option>
+                          <option value="70" className="bg-surface text-text">
+                            70 ج.م
+                          </option>
+                          <option value="120" className="bg-surface text-text">
+                            120 ج.م
+                          </option>
+                        </select>
+                        <ChevronDown
+                          size={13}
+                          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-primary-deep"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    ) : (
+                      <span className="text-muted">—</span>
+                    )}
+                  </td>
+
+                  {/* سعر الشحن اليدوي (المحاسب) */}
+                  <td className="whitespace-nowrap px-4 py-3 align-middle">
+                    {canAct ? (
+                      <ShippingCell
+                        value={o.shippingPrice}
+                        disabled={o.cancelled || o.status === "REGISTERED"}
+                        onSave={(v) => onShipping(o, v)}
+                      />
+                    ) : (
+                      <span className="tabular-nums text-muted">
+                        {o.shippingPrice === null ? "—" : fmtMoney(o.shippingPrice)}
+                      </span>
+                    )}
                   </td>
 
                   {/* العربون (عربون الفتاة + عربون إضافي من المحاسب) */}
