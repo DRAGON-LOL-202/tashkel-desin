@@ -24,7 +24,7 @@ export interface WaybillData {
   grandTotal: number;
 }
 
-export const COMPLAINT_PHONES = "01006694969 / 01203293766";
+export const COMPLAINT_PHONES = "01203293766 / 01288398306";
 
 /** تنسيق التاريخ بالشكل 05/12/2026 (اليوم / الشهر / السنة — الشهر في المنتصف) */
 export function formatWaybillDate(dateStr: string): string {

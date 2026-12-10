@@ -130,6 +130,11 @@ const customer = {
   shippingNotes: z.string().trim().max(1000, "ملاحظات الشحن طويلة جداً"),
 };
 
+export const AGENT_SHIPPING_TIERS = [40, 70, 120] as const;
+const agentShippingPrice = z
+  .number({ message: "سعر الشحن يجب أن يكون رقماً" })
+  .refine((v) => v === 40 || v === 70 || v === 120, "سعر الشحن للفتاة يجب أن يكون 40 أو 70 أو 120 ج.م");
+
 export const createAgentOrderSchema = z.object({
   date: isoDate,
   customerName: customer.customerName,
@@ -139,7 +144,7 @@ export const createAgentOrderSchema = z.object({
   customerArea: customer.customerArea.default(""),
   notes: customer.notes.default(""),
   shippingNotes: customer.shippingNotes.default(""),
-  shippingPrice: money.nullable().optional(),
+  shippingPrice: agentShippingPrice.nullable().optional(),
   deposit: money.nullable().optional(),
   salesPageId: id.nullable().optional(),
   lines,
@@ -155,7 +160,7 @@ export const updateAgentOrderSchema = z
     customerArea: customer.customerArea.optional(),
     notes: customer.notes.optional(),
     shippingNotes: customer.shippingNotes.optional(),
-    shippingPrice: money.nullable().optional(),
+    shippingPrice: agentShippingPrice.nullable().optional(),
     deposit: money.nullable().optional(),
     salesPageId: id.nullable().optional(),
     lines: lines.optional(),

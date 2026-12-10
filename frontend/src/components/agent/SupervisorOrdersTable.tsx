@@ -179,6 +179,11 @@ export function SupervisorOrdersTable({
                         تصدير: {formatArabicDate(o.exportedAt, "d MMM")} — {formatArabicTime(o.exportedAt)}
                       </div>
                     )}
+                    {o.shippedAt && (
+                      <div className="mt-0.5 text-[11px] tabular-nums text-primary-deep">
+                        شحن: {formatArabicDate(o.shippedAt, "d MMM")} — {formatArabicTime(o.shippedAt)}
+                      </div>
+                    )}
                   </td>
 
                   <td className="max-w-[210px] px-4 py-3 align-middle">

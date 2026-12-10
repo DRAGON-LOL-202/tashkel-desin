@@ -954,7 +954,7 @@ describe("sales roles: الأدوار الثلاثة المحصورة في ال�
       customerPhone: "01012345678 / 01198765432",
       customerAddress: "القاهرة - مدينة نصر",
       notes: "تغليف هدية",
-      shippingPrice: 60,
+      shippingPrice: 70,
       lines: [{ productId: bigBox.id, quantity: 2, boxPrice: 450 }],
     });
     expect(created.status).toBe(201);

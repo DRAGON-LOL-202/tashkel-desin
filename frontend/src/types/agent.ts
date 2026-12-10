@@ -91,6 +91,7 @@ export interface AgentOrder {
   cancelFlagReason?: string | null;
   cancelFlaggedAt?: string | null;
   exportedAt: string | null;
+  shippedAt?: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
   createdAt: string;
@@ -199,6 +200,7 @@ export interface FollowOrder {
   /** سعر الخروج من المخزون */
   inventorySellPrice: number | null;
   shippingPrice: number | null;
+  agentShippingPrice?: number | null;
   deposit: number;
   extraDeposit: number;
   totalDeposit: number;

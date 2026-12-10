@@ -44,6 +44,7 @@ const agentOrderInclude = {
       cancelFlagged: true,
       cancelFlagReason: true,
       cancelFlaggedAt: true,
+      shippedAt: true,
       lines: {
         select: {
           quantity: true,
@@ -157,6 +158,7 @@ export function serializeAgentOrder(o: AgentOrderRow, today: string = todayLocal
     cancelFlagReason: o.salesOrder?.cancelFlagReason ?? null,
     cancelFlaggedAt: o.salesOrder?.cancelFlaggedAt?.toISOString() ?? null,
     exportedAt: o.exportedAt?.toISOString() ?? null,
+    shippedAt: o.salesOrder?.shippedAt?.toISOString() ?? null,
     cancelledAt: o.cancelledAt?.toISOString() ?? null,
     cancelReason: o.cancelReason,
     createdAt: o.createdAt.toISOString(),

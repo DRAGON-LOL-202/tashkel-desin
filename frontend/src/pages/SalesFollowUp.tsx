@@ -31,7 +31,7 @@ const NO_ORDERS: FollowList = {
   counts: { all: 0, EXECUTED: 0, SHIPPED: 0, DELIVERED: 0, RETURNED: 0 },
 };
 const NO_AGENTS: { agents: AgentAccountRow[]; totals: AgentAccountTotals | null } = { agents: [], totals: null };
-const STATUS_TABS = ["", "EXECUTED", "SHIPPED", "DELIVERED", "RETURNED"] as const;
+const STATUS_TABS = ["EXECUTED", "SHIPPED", "DELIVERED", "RETURNED", ""] as const;
 const ACCOUNTING_CHANNELS: SyncChannel[] = ["accounting"];
 const PAGE_SIZE = 20;
 
@@ -169,11 +169,11 @@ export default function SalesFollowUpPage() {
     const prevMonth = month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
     const prevRange = monthRange(prevMonth);
     return [
-      { key: "all", label: "الكل", from: "", to: "" },
       { key: "today", label: "اليوم", from: today, to: today },
       { key: "last7", label: "آخر 7 أيام", from: addDaysISO(today, -6), to: today },
       { key: "last30", label: "آخر 30 يوم", from: addDaysISO(today, -29), to: today },
       { key: "prevMonth", label: "الشهر السابق", from: prevRange.from, to: prevRange.to },
+      { key: "all", label: "الكل", from: "", to: "" },
     ];
   }, []);
 

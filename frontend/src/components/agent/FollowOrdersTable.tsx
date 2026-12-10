@@ -80,6 +80,7 @@ export function FollowOrdersTable({
               <th className="whitespace-nowrap px-4 py-3">اسم العميل</th>
               <th className="whitespace-nowrap px-4 py-3">الأوردر والقيمة</th>
               <th className="whitespace-nowrap px-4 py-3">تاريخ التصدير</th>
+              <th className="whitespace-nowrap px-4 py-3">تاريخ الشحن</th>
               <th className="whitespace-nowrap px-4 py-3">الحالة</th>
               <th className="whitespace-nowrap px-4 py-3">الفتاة</th>
               <th className="whitespace-nowrap px-4 py-3">سعر الشحن</th>
@@ -182,6 +183,20 @@ export function FollowOrdersTable({
                     )}
                   </td>
 
+                  {/* تاريخ الشحن (يُحسب من أول ضغطة شحن) */}
+                  <td className="whitespace-nowrap px-4 py-3 align-middle text-xs text-muted">
+                    {o.shippedAt ? (
+                      <>
+                        <div className="font-medium text-text">{formatArabicDate(o.shippedAt, "EEEE، d MMMM yyyy")}</div>
+                        <div className="mt-0.5 text-[11px] tabular-nums text-muted/80">
+                          الساعة {formatArabicTime(o.shippedAt)}
+                        </div>
+                      </>
+                    ) : (
+                      <span>—</span>
+                    )}
+                  </td>
+
                   {/* الحالة (قائمة منسدلة) */}
                   <td className="whitespace-nowrap px-4 py-3 align-middle">
                     <div className="flex flex-col items-start gap-1">
@@ -243,17 +258,27 @@ export function FollowOrdersTable({
 
                   {/* سعر الشحن */}
                   <td className="whitespace-nowrap px-4 py-3 align-middle">
-                    {canAct ? (
-                      <ShippingCell
-                        value={o.shippingPrice}
-                        disabled={o.cancelled || o.status === "REGISTERED"}
-                        onSave={(v) => onShipping(o, v)}
-                      />
-                    ) : (
-                      <span className="tabular-nums text-muted">
-                        {o.shippingPrice === null ? "—" : fmtMoney(o.shippingPrice)}
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {canAct ? (
+                        <ShippingCell
+                          value={o.shippingPrice}
+                          disabled={o.cancelled || o.status === "REGISTERED"}
+                          onSave={(v) => onShipping(o, v)}
+                        />
+                      ) : (
+                        <span className="tabular-nums text-muted">
+                          {o.shippingPrice === null ? "—" : fmtMoney(o.shippingPrice)}
+                        </span>
+                      )}
+                      {o.agentShippingPrice != null && (
+                        <span
+                          className="rounded-full border border-border bg-background/70 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-muted"
+                          title="السعر الثابت الذي اختارته الفتاة عند إدخال الأوردر"
+                        >
+                          الفتاة: {fmtMoney(o.agentShippingPrice)}
+                        </span>
+                      )}
+                    </div>
                   </td>
 
                   {/* العربون (عربون الفتاة + عربون إضافي من المحاسب) */}

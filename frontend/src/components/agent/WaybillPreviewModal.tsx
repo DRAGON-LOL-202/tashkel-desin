@@ -341,7 +341,12 @@ export function WaybillPreviewModal({
                   )}
                   <div>
                     <dt className="text-xs text-muted">سعر الشحن</dt>
-                    <dd className="mt-0.5 font-semibold tabular-nums text-text">{followOrder.shippingPrice === null ? "غير محدد" : fmtMoney(followOrder.shippingPrice)}</dd>
+                    <dd className="mt-0.5 font-semibold tabular-nums text-text">
+                      {followOrder.shippingPrice === null ? "غير محدد" : fmtMoney(followOrder.shippingPrice)}
+                      {followOrder.agentShippingPrice != null && (
+                        <span className="ms-2 text-xs font-normal text-muted">(اختيار الفتاة: {fmtMoney(followOrder.agentShippingPrice)})</span>
+                      )}
+                    </dd>
                   </div>
                   {followOrder.sellPrice !== null && (
                     <div>
@@ -375,7 +380,7 @@ export function WaybillPreviewModal({
                   {followOrder.salesPageName && <span>الصفحة: <strong className="text-text">{followOrder.salesPageName}</strong></span>}
                   <span>أُنشئ: {formatArabicDate(followOrder.createdAt, "d MMM yyyy")} {formatArabicTime(followOrder.createdAt)}</span>
                   {followOrder.exportedAt && <span>صُدّر للإنتاج: {formatArabicDate(followOrder.exportedAt, "d MMM yyyy")} {formatArabicTime(followOrder.exportedAt)}</span>}
-                  {followOrder.shippedAt && <span>شُحن: {formatArabicDate(followOrder.shippedAt, "d MMM yyyy")}</span>}
+                  {followOrder.shippedAt && <span>شُحن: {formatArabicDate(followOrder.shippedAt, "d MMM yyyy")} {formatArabicTime(followOrder.shippedAt)}</span>}
                   {followOrder.deliveredAt && <span>سُلِّم: {formatArabicDate(followOrder.deliveredAt, "d MMM yyyy")}</span>}
                 </div>
                 {followOrder.cancelReason && (

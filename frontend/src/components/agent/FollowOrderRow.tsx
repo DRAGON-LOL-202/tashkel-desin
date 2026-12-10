@@ -45,13 +45,21 @@ export function FollowOrderRow({ order: o, canAct, onStatus, onFlag, onShipping,
       <span className="w-28 shrink-0 text-xs text-muted">
         {formatArabicDate(o.date, "d MMM yyyy")}
         {o.exportedAt && <span className="block text-[11px] tabular-nums">{formatArabicTime(o.exportedAt)}</span>}
+        {o.shippedAt && <span className="block text-[11px] tabular-nums text-primary-deep">شُحن: {formatArabicDate(o.shippedAt, "d MMM yyyy")}</span>}
       </span>
       <span className="w-24 shrink-0 text-end font-semibold tabular-nums">{o.sellPrice === null ? "—" : fmtMoney(o.sellPrice)}</span>
-      {canAct ? (
-        <ShippingCell value={o.shippingPrice} disabled={o.cancelled || o.status === "REGISTERED"} onSave={(v) => onShipping(o, v)} />
-      ) : (
-        <span className="w-24 text-center tabular-nums text-muted">{o.shippingPrice === null ? "—" : fmtMoney(o.shippingPrice)}</span>
-      )}
+      <div className="flex items-center gap-1.5">
+        {canAct ? (
+          <ShippingCell value={o.shippingPrice} disabled={o.cancelled || o.status === "REGISTERED"} onSave={(v) => onShipping(o, v)} />
+        ) : (
+          <span className="w-24 text-center tabular-nums text-muted">{o.shippingPrice === null ? "—" : fmtMoney(o.shippingPrice)}</span>
+        )}
+        {o.agentShippingPrice != null && (
+          <span className="rounded-full border border-border bg-background/70 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-muted">
+            الفتاة: {fmtMoney(o.agentShippingPrice)}
+          </span>
+        )}
+      </div>
       <Badge color={badge.color}>{badge.label}</Badge>
       <div className="ms-auto flex flex-wrap items-center gap-1.5">
         {canAct && !locked && (

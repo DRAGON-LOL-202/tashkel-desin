@@ -345,6 +345,7 @@ export default function AgentOrdersPage() {
                   <span className="text-xs text-muted">
                     {formatArabicDate(o.date)}
                     {o.exportedAt ? ` • تصدير: ${formatArabicTime(o.exportedAt)}` : ""}
+                    {o.shippedAt ? ` • شحن: ${formatArabicDate(o.shippedAt, "d MMM yyyy")} ${formatArabicTime(o.shippedAt)}` : ""}
                   </span>
                   <div className="ms-auto flex flex-wrap items-baseline gap-2 text-end">
                     <span className="text-sm font-bold tabular-nums text-text">{fmtMoney(o.sellPrice)}</span>

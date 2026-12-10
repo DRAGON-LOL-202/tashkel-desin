@@ -126,6 +126,8 @@ const validMoney = (s: string) => {
   return s.trim() !== "" && Number.isFinite(n) && n >= 0 && n <= 10_000_000 && Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
 };
 
+const AGENT_SHIPPING_TIERS = ["40", "70", "120"] as const;
+
 const normalizePhoneDigits = (raw: string): string =>
   raw
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
@@ -508,8 +510,9 @@ export function AgentOrderModal({
         }
       }
     }
-    if (shippingPrice.trim() !== "" && !validMoney(shippingPrice)) {
-      return setError("مصاريف الشحن غير صالحة");
+    const shipTrim = shippingPrice.trim();
+    if (shipTrim !== "" && !(AGENT_SHIPPING_TIERS as readonly string[]).includes(shipTrim)) {
+      return setError("اختر سعر الشحن من القيم الثابتة (40 أو 70 أو 120 ج.م)");
     }
     if (deposit.trim() !== "" && !validMoney(deposit)) {
       return setError("مبلغ العربون غير صالح");
@@ -1004,18 +1007,46 @@ export function AgentOrderModal({
       <div className="mb-4 flex flex-col gap-3 rounded-control border border-border bg-background/60 p-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label htmlFor="ao-shipping" className="mb-1.5 block text-sm font-medium text-text">
-              م شحن (اختياري)
-            </label>
-            <Input
-              id="ao-shipping"
-              dir="ltr"
-              inputMode="decimal"
-              placeholder="مثال: 70"
-              value={shippingPrice}
-              onChange={(e) => setShippingPrice(e.target.value)}
-              className="text-center font-semibold tabular-nums"
-            />
+            <span className="mb-1.5 block text-sm font-medium text-text">
+              م شحن (اختيار من الأسعار الثابتة)
+            </span>
+            <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="سعر الشحن">
+              {AGENT_SHIPPING_TIERS.map((tier) => {
+                const active = shippingPrice.trim() === tier;
+                return (
+                  <button
+                    key={tier}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setShippingPrice(active ? "" : tier)}
+                    className={`h-10 rounded-control border text-xs font-bold tabular-nums transition-colors ${
+                      active
+                        ? "border-primary-deep bg-primary/15 text-primary-deep"
+                        : "border-border bg-surface text-text hover:border-primary-deep/40"
+                    }`}
+                  >
+                    {tier} ج.م
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                aria-pressed={shippingPrice.trim() === ""}
+                onClick={() => setShippingPrice("")}
+                className={`h-10 rounded-control border text-xs font-semibold transition-colors ${
+                  shippingPrice.trim() === ""
+                    ? "border-primary-deep bg-primary/15 text-primary-deep"
+                    : "border-border bg-surface text-muted hover:text-text"
+                }`}
+              >
+                بدون
+              </button>
+            </div>
+            {shippingPrice.trim() !== "" && !(AGENT_SHIPPING_TIERS as readonly string[]).includes(shippingPrice.trim()) && (
+              <p className="mt-1 text-[11px] font-medium text-operational">
+                القيمة المسجّلة ({shippingPrice} ج.م) غير قياسية — اختر 40 أو 70 أو 120 ج.م قبل الحفظ.
+              </p>
+            )}
           </div>
           <div>
             <label htmlFor="ao-deposit" className="mb-1.5 block text-sm font-medium text-text">

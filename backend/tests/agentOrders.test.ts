@@ -937,7 +937,7 @@ describe("صفحات البيع (مصدر الأوردر) وحسابات كل ص
       salesPageId: pageA.id,
       customerName: "عميل صفحة 1",
       customerPhone: "01012345678",
-      shippingPrice: 50,
+      shippingPrice: 40,
       lines: [{ productId: box500.id, quantity: 1 }],
     });
     const ordB = await api(agTok).post("/api/agent/orders").send({
@@ -945,7 +945,7 @@ describe("صفحات البيع (مصدر الأوردر) وحسابات كل ص
       salesPageId: pageB.id,
       customerName: "عميل صفحة 2",
       customerPhone: "01012345678",
-      shippingPrice: 80,
+      shippingPrice: 70,
       lines: [{ productId: box400.id, quantity: 1 }],
     });
     expect(ordA.status).toBe(201);
@@ -975,8 +975,8 @@ describe("صفحات البيع (مصدر الأوردر) وحسابات كل ص
       deliveredCount: 2,
       deliveredSales: 360,
       deliveredExitPrice: 900,
-      totalShipping: 130,
-      grandTotal: 1030,
+      totalShipping: 110,
+      grandTotal: 1010,
       priceDiff: 540,
     });
 
@@ -990,8 +990,8 @@ describe("صفحات البيع (مصدر الأوردر) وحسابات كل ص
       deliveredCount: 1,
       deliveredSales: 180,
       deliveredExitPrice: 500,
-      totalShipping: 50,
-      grandTotal: 550,
+      totalShipping: 40,
+      grandTotal: 540,
       priceDiff: 320,
     });
     expect(rowB).toMatchObject({
@@ -1002,8 +1002,8 @@ describe("صفحات البيع (مصدر الأوردر) وحسابات كل ص
       deliveredCount: 1,
       deliveredSales: 180,
       deliveredExitPrice: 400,
-      totalShipping: 80,
-      grandTotal: 480,
+      totalShipping: 70,
+      grandTotal: 470,
       priceDiff: 220,
     });
 
@@ -1014,8 +1014,8 @@ describe("صفحات البيع (مصدر الأوردر) وحسابات كل ص
       totalOrders: 2,
       deliveredCount: 1,
       deliveredExitPrice: 500,
-      totalShipping: 50,
-      grandTotal: 550,
+      totalShipping: 40,
+      grandTotal: 540,
     });
 
     const followA = await api(acct).get(`/api/accounting/orders?from=${D4}&to=${D4}&salesPageId=${pageA.id}`);
@@ -1348,23 +1348,23 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
       customerName: "عميلة بدون عربون",
       customerPhone: "01012345678",
       salesPageId: activePageId,
-      shippingPrice: 50,
+      shippingPrice: 40,
       lines: [{ productId: box.id, quantity: 1 }],
     });
     expect(noDepRes.status).toBe(201);
-    expect(noDepRes.body.order).toMatchObject({ deposit: 0, sellPrice: 180, shippingPrice: 50, remainingTotal: 230 });
+    expect(noDepRes.body.order).toMatchObject({ deposit: 0, sellPrice: 180, shippingPrice: 40, remainingTotal: 220 });
 
     const withDepRes = await api(ag1).post("/api/agent/orders").send({
       date: D_DEP,
       customerName: "عميلة بعربون",
       customerPhone: "01012345678",
       salesPageId: activePageId,
-      shippingPrice: 50,
+      shippingPrice: 40,
       deposit: 150,
       lines: [{ productId: box.id, quantity: 1 }],
     });
     expect(withDepRes.status).toBe(201);
-    expect(withDepRes.body.order).toMatchObject({ deposit: 150, sellPrice: 180, shippingPrice: 50, remainingTotal: 80 });
+    expect(withDepRes.body.order).toMatchObject({ deposit: 150, sellPrice: 180, shippingPrice: 40, remainingTotal: 70 });
 
     expect((await exportIds(agSup, [noDepRes.body.order.id, withDepRes.body.order.id])).status).toBe(200);
     const soNoDep = await prisma().salesOrder.findUniqueOrThrow({ where: { id: await salesOrderOf(noDepRes.body.order.id) } });
@@ -1433,7 +1433,7 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     const activePageId = pagesRes.body.pages[0].id as string;
     const D_ACCT = "2027-01-10";
 
-    const o1 = await mk(ag1, 180, { date: D_ACCT, customerName: "عميلة حسابات", salesPageId: activePageId, shippingPrice: 50, deposit: 30 });
+    const o1 = await mk(ag1, 180, { date: D_ACCT, customerName: "عميلة حسابات", salesPageId: activePageId, shippingPrice: 40, deposit: 30 });
     expect((await exportIds(agSup, [o1.id])).status).toBe(200);
     const soId = await salesOrderOf(o1.id);
 
@@ -1457,14 +1457,14 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
       expect((await api(tok).put(`/api/accounting/orders/${soId}/deposit`).send({ extraDeposit: 70 })).status).toBe(403);
     }
 
-    // إدخال عربون إضافي 70 ← إجمالي العربون 100 والمتبقي (180 + 50 - 100 = 130)
+    // إدخال عربون إضافي 70 ← إجمالي العربون 100 والمتبقي (180 + 40 - 100 = 120)
     const putDep = await api(acct).put(`/api/accounting/orders/${soId}/deposit`).send({ extraDeposit: 70 });
     expect(putDep.status).toBe(200);
     expect(putDep.body.order).toMatchObject({
       deposit: 30,
       extraDeposit: 70,
       totalDeposit: 100,
-      remainingTotal: 130,
+      remainingTotal: 120,
     });
 
     const depLog = await prisma().salesOrderStatusLog.findFirstOrThrow({ where: { orderId: soId, event: "EXTRA_DEPOSIT" } });
@@ -1473,7 +1473,7 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     // مسح العربون الإضافي إلى null (يحفظ 0) ثم إرجاعه إلى 70
     const clearDep = await api(acct).put(`/api/accounting/orders/${soId}/deposit`).send({ extraDeposit: null });
     expect(clearDep.status).toBe(200);
-    expect(clearDep.body.order).toMatchObject({ deposit: 30, extraDeposit: 0, totalDeposit: 30, remainingTotal: 200 });
+    expect(clearDep.body.order).toMatchObject({ deposit: 30, extraDeposit: 0, totalDeposit: 30, remainingTotal: 190 });
     expect((await api(acct).put(`/api/accounting/orders/${soId}/deposit`).send({ extraDeposit: 70 })).status).toBe(200);
 
     // لم تتأثر عمولة الفتاة ولا إيرادات الحسابات العامة بالعربون أو العربون الإضافي
@@ -1490,7 +1490,7 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     const D_EX2 = "2027-02-18";
 
     const oDraft = await mk(ag1, 180, { date: D_EX1, customerName: "مسودة مستبعدة", salesPageId: activePageId });
-    const oReg = await mk(ag1, 180, { date: D_EX1, customerName: "أوردر مسجل", salesPageId: activePageId, deposit: 30, shippingPrice: 20 });
+    const oReg = await mk(ag1, 180, { date: D_EX1, customerName: "أوردر مسجل", salesPageId: activePageId, deposit: 30, shippingPrice: 40 });
     const oExec = await mk(ag1, 180, {
       date: D_EX1,
       customerName: "أوردر منفذ",
@@ -2014,5 +2014,63 @@ describe("مشرف الفتيات (SALES_AGENT_SUPERVISOR)", () => {
     const agAfterDel = await api(ag1).get("/api/agent/orders?bucket=all");
     const agRow = (agAfterDel.body.orders as { id: string; lines: { components: { itemName: string }[] }[] }[]).find((x) => x.id === extraOrderId)!;
     expect(agRow.lines[0].components.some((c) => c.itemName === "تغليف فاخر")).toBe(false);
+  });
+
+  it("تقييد شحن الفتاة على (40 / 70 / 120)، حفظ اختيارها بجانب إدخال المحاسب، وحساب تاريخ الشحن من أول ضغطة شحن", async () => {
+    const pagesRes = await api(ag1).get("/api/agent/pages");
+    const activePageId = pagesRes.body.pages[0].id as string;
+    const D_SHIP = "2027-06-15";
+
+    // الفتاة لا تستطيع إرسال سعر شحن خارج (40 / 70 / 120) عند الإنشاء أو التعديل
+    const badCreate = await api(ag1).post("/api/agent/orders").send({
+      date: D_SHIP,
+      customerName: "شحن مرفوض",
+      customerPhone: "01012345678",
+      salesPageId: activePageId,
+      shippingPrice: 50,
+      lines: [{ productId: box.id, quantity: 1 }],
+    });
+    expect(badCreate.status).toBe(400);
+
+    const okCreate = await api(ag1).post("/api/agent/orders").send({
+      date: D_SHIP,
+      customerName: "عميلة شحن 70",
+      customerPhone: "01012345678",
+      salesPageId: activePageId,
+      shippingPrice: 70,
+      lines: [{ productId: box.id, quantity: 1 }],
+    });
+    expect(okCreate.status).toBe(201);
+    const ordId = okCreate.body.order.id as string;
+    expect(okCreate.body.order.shippingPrice).toBe(70);
+
+    expect((await api(ag1).patch(`/api/agent/orders/${ordId}`).send({ shippingPrice: 85 })).status).toBe(400);
+
+    expect((await exportIds(agSup, [ordId])).status).toBe(200);
+    const soId = await salesOrderOf(ordId);
+    expect((await setSalesDate(soId, D_SHIP)).status).toBe(200);
+    expect((await execute(soId)).status).toBe(200);
+    expect((await sendToAcct([ordId])).status).toBe(200);
+
+    // المحاسب يدخل أي سعر شحن (95) بينما يظل agentShippingPrice=70 محفوظاً بجانبه
+    const acctShipRes = await api(acct).put(`/api/accounting/orders/${soId}/shipping`).send({ shippingPrice: 95 });
+    expect(acctShipRes.status).toBe(200);
+    expect(acctShipRes.body.order).toMatchObject({ shippingPrice: 95, agentShippingPrice: 70, shippedAt: null });
+
+    // أول ضغطة شحن تُسجل shippedAt، والانتقال إلى DELIVERED يحافظ على نفس أول تاريخ شحن
+    const shipRes = await acctStatus(soId, "SHIPPED");
+    expect(shipRes.status).toBe(200);
+    const firstShippedAt = shipRes.body.order.shippedAt as string;
+    expect(firstShippedAt).toBeTruthy();
+
+    await new Promise((r) => setTimeout(r, 25));
+    const delivRes = await acctStatus(soId, "DELIVERED");
+    expect(delivRes.status).toBe(200);
+    expect(delivRes.body.order.shippedAt).toBe(firstShippedAt);
+
+    // يظهر shippedAt أيضاً في سجل الفتاة
+    const agAfter = await api(ag1).get("/api/agent/orders?bucket=delivered");
+    const agShipRow = (agAfter.body.orders as { id: string; shippedAt?: string | null }[]).find((x) => x.id === ordId);
+    expect(agShipRow?.shippedAt).toBe(firstShippedAt);
   });
 });
